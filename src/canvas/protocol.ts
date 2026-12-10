@@ -20,6 +20,11 @@ export interface CanvasHello {
   policy: { maxDpr: number; maxFps: number }
 }
 
+/** Sent as the `scene` event: the pool seated this view's scene, or it now waits for one. */
+export interface SceneMessage {
+  state: 'granted' | 'queued'
+}
+
 /** What the page reports about itself, so canvas actions can answer from what is actually on screen. */
 export interface PanelReport {
   visible: boolean
@@ -32,6 +37,8 @@ export interface PanelReport {
   session: { ref: string | null; kind: string; label: string; steps: number; visibleSteps: number; files: number; records: number } | null
   selected: number | null
   playing: boolean
+  /** The 3D scene: `allowed`, `waiting` for an answer, `queued` behind the two live scenes, or `none` when not shown. */
+  scene: string
   changes: { status: string; repo: string | null; files: number | null; error: string | null }
   map: { status: string; repo: string | null; parts: number | null; error: string | null }
 }
@@ -58,6 +65,7 @@ export const API_METHODS = [
   'fileDiff',
   'fileContent',
   'analyzeCodebase',
+  'sceneSlot',
   'reportState'
 ] as const
 

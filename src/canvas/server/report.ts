@@ -38,6 +38,7 @@ export function sanitizeReport(raw: unknown): PanelReport | null {
       : null,
     selected: countOrNull(r.selected),
     playing: r.playing === true,
+    scene: text(r.scene, 'allowed'),
     changes: { status: text(changes.status, 'idle'), repo: textOrNull(changes.repo), files: countOrNull(changes.files), error: textOrNull(changes.error) },
     map: { status: text(map.status, 'idle'), repo: textOrNull(map.repo), parts: countOrNull(map.parts), error: textOrNull(map.error) }
   }

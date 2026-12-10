@@ -13,4 +13,5 @@ export const canvasApi = createHttpApi({ base: panelBase, clientId, chooseReposi
 
 window.trace = canvasApi
 document.documentElement.dataset.host = 'canvas'
-setRenderPolicy({ maxDpr: 1.5, maxFps: 30 })
+// Live 3D scenes are shared by every TRACE panel of this user: none is drawn until the server seats this view.
+setRenderPolicy({ maxDpr: 1.5, maxFps: 30, scene: 'waiting' })

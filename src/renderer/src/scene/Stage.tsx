@@ -11,6 +11,7 @@ import { useLineAt } from '../dialogue'
 import { Glyph } from '../components/glyphs'
 import type { Derived } from '../derived'
 import { stepLabel } from '../labels'
+import { useRenderPolicy, useSceneDemand } from '../renderPolicy'
 import { setState, useTrace, type CameraMode } from '../store'
 import { Diorama, webglAvailable } from './Diorama'
 import { setReviewCenter } from '../review/model'
@@ -307,7 +308,21 @@ export function Stage({ derived }: { derived: Derived }): ReactElement {
   const hud = useTrace((s) => s.perfHud)
   const [gl] = useState(() => webglAvailable())
   const [lost, setLost] = useState(false)
-  const showScene = view === 'scene' && gl && !lost
+  const slot = useRenderPolicy((p) => p.scene)
+  const wantsScene = view === 'scene' && gl && !lost
+  useSceneDemand(wantsScene)
+  const showScene = wantsScene && slot === 'allowed'
+  const waiting = wantsScene && slot === 'waiting'
+  // While the host answers (a few milliseconds) nothing is drawn rather than flashing the list; if no answer comes, as
+  // while the panel reconnects, the steps are listed.
+  const [waitedLong, setWaitedLong] = useState(false)
+  useEffect(() => {
+    setWaitedLong(false)
+    if (!waiting) return
+    const timer = window.setTimeout(() => setWaitedLong(true), 1500)
+    return () => window.clearTimeout(timer)
+  }, [waiting])
+  const showList = !showScene && (!waiting || waitedLong)
   const empty = derived.order.length === 0
 
   return (
@@ -316,11 +331,17 @@ export function Stage({ derived }: { derived: Derived }): ReactElement {
       {showScene && <Diorama derived={derived} stage={ref} onContextLost={setLost} />}
       {showScene && !empty && <Breadcrumbs derived={derived} />}
       {showScene && !empty && <StageDialogue derived={derived} />}
-      {!showScene && !empty && (
+      {showList && !empty && (
         <div className="stage-list">
           {view === 'scene' && (
             <p className="note stage-note" role="status">
-              {gl ? 'The 3D scene lost its graphics context, so the steps are listed instead.' : 'WebGL is not available on this computer, so the steps are listed instead of drawn.'}
+              {waiting
+                ? 'The 3D scene is waiting for the TRACE canvas server, so the steps are listed for now.'
+                : wantsScene
+                ? 'Two TRACE 3D scenes are already open in other panels or conversations, so the steps are listed instead. This view draws the scene when one of them closes.'
+                : gl
+                  ? 'The 3D scene lost its graphics context, so the steps are listed instead.'
+                  : 'WebGL is not available on this computer, so the steps are listed instead of drawn.'}
               {gl && lost && (
                 <>
                   {' '}

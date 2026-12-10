@@ -1,7 +1,8 @@
 // The canvas server. One loopback HTTP server per extension process serves every TRACE panel: the page, its JSON API and
 // a Server-Sent Events stream. A panel is keyed by the canvas instance id, so opening the same instance again returns
-// the same URL. Panels share the hub (parsing, cache, Git, analysis); closing the last panel stops the server after a
-// short grace period and frees everything. Nothing here keeps the process alive on its own: the server, its sockets,
+// the same URL. Panels share the hub (discovery, Git) and, through it, the pool that every TRACE canvas process of the
+// OS user shares (parsing, the parsed-session cache, analyses and the two live 3D scenes); closing the last panel stops
+// the server after a short grace period and frees everything this process holds. Nothing here keeps the process alive on its own: the server, its sockets,
 // timers and workers are unref'd, so the extension process ends with its connection to Copilot.
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
@@ -77,6 +78,7 @@ export interface PanelSummary {
 }
 
 export interface EngineStats extends HubStats {
+  /** Panels, servers and views of this conversation's process. */
   panels: number
   serving: boolean
   connectedViews: number
@@ -153,6 +155,8 @@ class Panel {
   readonly inflight = new Set<AbortController>()
   readonly waiters = new Set<ReportWaiter>()
   lastInput = ''
+  /** The view key this panel's page holds or waits for a live 3D scene under, if any. */
+  sceneView: string | null = null
   constructor(
     readonly instanceId: string,
     public context: PanelContext
@@ -230,6 +234,10 @@ class Panel {
     }
   }
 
+  viewKey(clientId: string): string {
+    return `${this.instanceId}\u0000${clientId}`
+  }
+
   dropClient(): void {
     const client = this.client
     if (!client) return
@@ -268,10 +276,13 @@ export class TraceEngine {
   private readonly graceMs: number
   private readonly policy: CanvasHello['policy']
 
+  private retained = false
+
   constructor(private readonly options: EngineOptions) {
     this.maxPanels = options.maxPanels ?? MAX_PANELS
     this.graceMs = options.graceMs ?? GRACE_MS
     this.policy = options.policy ?? DEFAULT_POLICY
+    options.hub.pool.onScene((view, state) => this.sceneChanged(view, state))
   }
 
   get hub(): TraceHub {
@@ -320,10 +331,10 @@ export class TraceEngine {
     return this.panels.has(instanceId)
   }
 
-  stats(): EngineStats {
+  async stats(): Promise<EngineStats> {
     let connectedViews = 0
     for (const panel of this.panels.values()) if (panel.client) connectedViews++
-    return { ...this.hub.stats(), panels: this.panels.size, serving: this.server !== null, connectedViews }
+    return { ...(await this.hub.stats()), panels: this.panels.size, serving: this.server !== null, connectedViews }
   }
 
   summary(instanceId: string): PanelSummary {
@@ -383,11 +394,21 @@ export class TraceEngine {
     return { name: repo.name, headRef: repo.headRef, dirty: repo.dirty, refs: repo.refs.length }
   }
 
-  /** Stops the server and all work immediately and forgets every panel. */
+  /** Stops the server and all work immediately, forgets every panel and leaves the shared pool (the process is ending). */
   async shutdown(): Promise<void> {
+    await this.stopServing()
+    this.hub.pool.close()
+  }
+
+  /** Stops the server and this process's work. A pool this process coordinates keeps serving other conversations. */
+  private async stopServing(): Promise<void> {
     this.cancelShutdown()
     for (const panel of [...this.panels.values()]) this.forget(panel)
     this.hub.reset()
+    if (this.retained) {
+      this.retained = false
+      this.hub.pool.release()
+    }
     const server = this.server
     this.server = null
     this.starting = null
@@ -443,14 +464,64 @@ export class TraceEngine {
   }
 
   private forget(panel: Panel): void {
+    this.releaseScene(panel)
     panel.dispose()
     this.panels.delete(panel.instanceId)
     this.byToken.delete(panel.token)
   }
 
+  // --- live 3D scenes ------------------------------------------------------------------------------------------------
+
+  /**
+   * The page asks for (or gives up) one of the few live 3D scenes shared by every TRACE panel of this user. The answer
+   * also goes out as a `scene` event, so that the page learns every change through one ordered stream.
+   */
+  private async sceneSlot(panel: Panel, clientId: string, want: boolean): Promise<'granted' | 'queued' | 'released'> {
+    if (!want) {
+      if (panel.sceneView === panel.viewKey(clientId)) this.releaseScene(panel)
+      return 'released'
+    }
+    if (!panel.client || panel.client.id !== clientId) throw new ServiceError('not-connected', 'This view is not connected to its panel.')
+    const view = panel.viewKey(clientId)
+    if (panel.sceneView && panel.sceneView !== view) this.releaseScene(panel)
+    panel.sceneView = view
+    const state = await this.hub.pool.scene(view, true)
+    // The page may have gone while the pool answered.
+    if (panel.sceneView !== view || this.panels.get(panel.instanceId) !== panel || state === 'released') {
+      if (panel.sceneView === view) panel.sceneView = null
+      void this.hub.pool.scene(view, false).catch(() => {})
+      return 'released'
+    }
+    if (panel.client?.id === clientId) panel.send('scene', { state })
+    return state
+  }
+
+  private releaseScene(panel: Panel): void {
+    const view = panel.sceneView
+    if (!view) return
+    panel.sceneView = null
+    void this.hub.pool.scene(view, false).catch(() => {})
+  }
+
+  /** The pool seated a waiting view, or took a seat back after a takeover. Tell that page, if it is still there. */
+  private sceneChanged(view: string, state: 'granted' | 'queued'): void {
+    for (const panel of this.panels.values()) {
+      if (panel.sceneView !== view) continue
+      if (panel.client && panel.viewKey(panel.client.id) === view) {
+        panel.send('scene', { state })
+        return
+      }
+    }
+    if (state === 'granted') void this.hub.pool.scene(view, false).catch(() => {})
+  }
+
   // --- server lifecycle --------------------------------------------------------------------------------------------
 
   private listen(): Promise<number> {
+    if (!this.retained) {
+      this.retained = true
+      this.hub.pool.retain()
+    }
     if (this.server && this.port) return Promise.resolve(this.port)
     if (this.starting) return this.starting
     const server = createServer((req, res) => {
@@ -485,7 +556,7 @@ export class TraceEngine {
     this.cancelShutdown()
     this.shutdownTimer = setTimeout(() => {
       this.shutdownTimer = null
-      if (this.panels.size === 0) void this.shutdown()
+      if (this.panels.size === 0) void this.stopServing()
     }, this.graceMs)
     this.shutdownTimer.unref()
   }
@@ -541,7 +612,7 @@ export class TraceEngine {
     })
     try {
       if (method === 'loadSession') return await this.loadSession(panel, args[0], controller, res)
-      const value = await this.call(panel, method, args, controller.signal)
+      const value = await this.call(panel, method, args, controller.signal, typeof client === 'string' ? client : '')
       this.json(res, 200, { ok: true, value: value ?? null })
     } catch (error) {
       this.json(res, 200, { ok: false, error: apiError(error) })
@@ -579,7 +650,7 @@ export class TraceEngine {
     }
   }
 
-  private async call(panel: Panel, method: Exclude<ApiMethod, 'loadSession'>, args: unknown[], signal: AbortSignal): Promise<unknown> {
+  private async call(panel: Panel, method: Exclude<ApiMethod, 'loadSession'>, args: unknown[], signal: AbortSignal, clientId: string): Promise<unknown> {
     const git = this.hub.git
     const entry = (handle: unknown): HandleEntry => {
       const found = typeof handle === 'string' ? panel.handles.get(handle) : undefined
@@ -625,6 +696,8 @@ export class TraceEngine {
         return git.content(str(args[0]), str(args[1]), args[2] === 'base' ? 'base' : 'head')
       case 'analyzeCodebase':
         return this.hub.analyze(str(args[0]), str(args[1]), signal)
+      case 'sceneSlot':
+        return this.sceneSlot(panel, clientId, args[0] === true)
       case 'reportState': {
         const report = sanitizeReport(args[0])
         if (report) panel.accept(report)
@@ -654,6 +727,7 @@ export class TraceEngine {
     // A replaced view must not come back and replace its replacement: refusing it ends the browser's reconnecting.
     if (!CLIENT_ID.test(id) || panel.superseded.has(id)) return this.text(res, 409, 'This view was replaced by a newer one.')
     if (panel.client && panel.client.id !== id) {
+      this.releaseScene(panel)
       panel.superseded.add(panel.client.id)
       if (panel.superseded.size > 16) panel.superseded.delete(panel.superseded.values().next().value as string)
       panel.send('superseded', {})
@@ -678,7 +752,11 @@ export class TraceEngine {
     panel.flush()
     req.on('close', () => {
       clearInterval(keepalive)
-      if (panel.client?.res === res) panel.client = null
+      if (panel.client?.res === res) {
+        panel.client = null
+        // A page whose stream dropped asks again when it reconnects; until then its scene is not counted.
+        this.releaseScene(panel)
+      }
     })
   }
 

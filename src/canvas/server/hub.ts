@@ -1,6 +1,7 @@
-// The shared half of the canvas server: one per extension process, used by every panel. Session discovery, parsing,
-// the parsed-session cache, the Git service and the analysis queue live here, so a second panel on the same log costs
-// no second parse and no second worker. Everything is read-only, as in the desktop app.
+// The process-wide half of the canvas server: one per extension process, used by every panel it serves. Session
+// discovery, workspace info and the Git service live here. Parsing, the parsed-session cache and the permit to analyze
+// belong to the pool, which is shared by every TRACE canvas process of the OS user (see coordinator.ts), so a log open
+// in two conversations is parsed once and kept once. Everything is read-only, as in the desktop app.
 import { realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -11,9 +12,9 @@ import type { EvidenceSource } from '../../main/evidenceReader'
 import { GitService } from '../../main/git'
 import type { SessionDigest } from '../../main/importFile'
 import { friendlyError, ServiceError } from '../../main/sessions'
-import { ByteBudgetCache, type CacheStats } from './cache'
+import type { Coordinator, CoordinationStats } from './coordinator'
 import { JobAbortedError, JobQueue, type QueueStats } from './jobs'
-import type { AnalyzeFn, EncodedSession, ParseJsonFn } from './workers'
+import type { AnalyzeFn } from './workers'
 
 /** A session id under the session root, or an absolute path that Copilot (never the page) supplied. */
 export type SourceSpec = { kind: 'id'; id: string } | { kind: 'path'; path: string }
@@ -26,19 +27,13 @@ export interface LoadedJson {
   cached: boolean
 }
 
-interface CachedMeta {
-  digest: SessionDigest
-  size: number
-  mtimeMs: number
-}
-
 export interface HubStats {
-  cache: CacheStats
-  parses: QueueStats
-  analyses: QueueStats
+  /** The shared pool: parses, cache, analyses and live scenes of every TRACE canvas process of this user. */
+  pool: CoordinationStats
+  /** Analyses this process is running or waiting to run. */
+  localAnalyses: QueueStats
 }
 
-export const DEFAULT_CACHE_BYTES = 192 * 1024 * 1024
 const LIST_TTL_MS = 3_000
 const CANDIDATE_TTL_MS = 30_000
 const CANDIDATE_SESSIONS = 80
@@ -53,12 +48,9 @@ export function canvasSessionRoot(env: NodeJS.ProcessEnv = process.env): string 
 }
 
 export interface HubOptions {
-  parse: ParseJsonFn
+  pool: Coordinator
   analyze: AnalyzeFn
   root?: () => string
-  cacheBytes?: number
-  /** Maximum logs waiting to be parsed behind the one being parsed. */
-  maxQueuedParses?: number
   git?: () => GitService
 }
 
@@ -84,17 +76,18 @@ export async function isDirectory(path: string): Promise<boolean> {
 }
 
 export class TraceHub {
-  readonly cache: ByteBudgetCache<CachedMeta>
-  readonly parses: JobQueue<EncodedSession, LoadProgress>
+  /** Joins identical analysis requests from this process; the pool's permit then runs one analysis at a time overall. */
   readonly analyses = new JobQueue<CodebaseMap>(1, 2)
   git: GitService
   private listing: { at: number; promise: Promise<SessionList> } | null = null
   private known: { at: number; promise: Promise<string[]> } | null = null
 
   constructor(private readonly options: HubOptions) {
-    this.cache = new ByteBudgetCache<CachedMeta>(options.cacheBytes ?? DEFAULT_CACHE_BYTES)
-    this.parses = new JobQueue<EncodedSession, LoadProgress>(1, options.maxQueuedParses ?? 3)
     this.git = options.git?.() ?? new GitService()
+  }
+
+  get pool(): Coordinator {
+    return this.options.pool
   }
 
   root(): string {
@@ -133,22 +126,16 @@ export class TraceHub {
   }
 
   /**
-   * The session as the JSON the page receives. Served from the cache when the file is unchanged; otherwise parsed in a
-   * worker, once, however many panels ask at the same time.
+   * The session as the JSON the page receives, from the shared pool: served from its cache when the file is unchanged,
+   * otherwise parsed once, however many panels in however many conversations ask at the same time.
    */
   async load(spec: SourceSpec, options: { signal?: AbortSignal; onProgress?: (progress: LoadProgress) => void } = {}): Promise<LoadedJson> {
-    const { path, size, mtimeMs } = await this.locate(spec)
+    const { path } = await this.locate(spec)
     const info = await readWorkspaceInfo(dirname(path))
-    const fingerprint = `${size}:${mtimeMs}`
-    const hit = this.cache.get(path, fingerprint)
-    if (hit) {
-      return { json: hit.value, digest: hit.meta.digest, source: { path, size: hit.meta.size, mtimeMs: hit.meta.mtimeMs }, info, cached: true }
-    }
     const label = `${basename(dirname(path))}/${basename(path)}`
     try {
-      const encoded = await this.parses.run(`${path}\0${fingerprint}`, (signal, progress) => this.options.parse({ path, label, cwd: info.cwd }, signal, progress), options)
-      this.cache.set(path, fingerprint, encoded.json, { digest: encoded.digest, size: encoded.size, mtimeMs: encoded.mtimeMs })
-      return { json: encoded.json, digest: encoded.digest, source: { path, size: encoded.size, mtimeMs: encoded.mtimeMs }, info, cached: false }
+      const loaded = await this.options.pool.load({ path, label, cwd: info.cwd }, options)
+      return { json: loaded.json, digest: loaded.digest, source: { path, size: loaded.size, mtimeMs: loaded.mtimeMs }, info, cached: loaded.cached }
     } catch (error) {
       throw friendlyError(error)
     }
@@ -181,28 +168,39 @@ export class TraceHub {
     return promise
   }
 
-  /** Reads and maps a repository snapshot in the analysis worker. The same map asked for twice at once is computed once. */
+  /**
+   * Reads and maps a repository snapshot in the analysis worker, holding the pool's analysis permit while it does. If
+   * the process that granted the permit goes away mid-analysis, the analysis stops and waits for a new permit.
+   */
   analyze(token: string, source: string, signal?: AbortSignal): Promise<CodebaseMap> {
     return this.analyses.run(
       `${token}\0${source}`,
       async (jobSignal) => {
-        const input = await this.git.snapshot(token, source)
-        if (jobSignal.aborted) throw new JobAbortedError()
-        return this.options.analyze(input, jobSignal)
+        for (let attempt = 0; ; attempt++) {
+          const permit = await this.options.pool.acquire('analysis', jobSignal)
+          try {
+            const input = await this.git.snapshot(token, source)
+            if (jobSignal.aborted) throw new JobAbortedError()
+            return await this.options.analyze(input, AbortSignal.any([jobSignal, permit.lost]))
+          } catch (error) {
+            if (permit.lost.aborted && !jobSignal.aborted && attempt < 2) continue
+            throw error
+          } finally {
+            permit.release()
+          }
+        }
       },
       { signal }
     )
   }
 
-  stats(): HubStats {
-    return { cache: this.cache.stats(), parses: this.parses.stats(), analyses: this.analyses.stats() }
+  async stats(): Promise<HubStats> {
+    return { pool: await this.options.pool.stats(), localAnalyses: this.analyses.stats() }
   }
 
-  /** Stops all work and forgets everything: parsed sessions, open repositories and comparisons. */
+  /** Stops this process's work and forgets its sessions, repositories and comparisons. The pool is left to its owner. */
   reset(): void {
-    this.parses.cancelAll()
     this.analyses.cancelAll()
-    this.cache.clear()
     this.listing = null
     this.known = null
     this.git = this.options.git?.() ?? new GitService()

@@ -8,8 +8,10 @@ import { readFile, stat } from 'node:fs/promises'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { importText } from '@core/importer'
 import { digestSession } from '../src/main/importFile'
+import { Coordinator } from '../src/canvas/server/coordinator'
 import { EngineError, TraceEngine } from '../src/canvas/server/engine'
 import { TraceHub } from '../src/canvas/server/hub'
+import { PoolCore } from '../src/canvas/server/pool'
 import type { EncodedSession, ParseJsonFn } from '../src/canvas/server/workers'
 import type { PanelReport } from '../src/canvas/protocol'
 import { LogBuilder } from './helpers'
@@ -123,6 +125,7 @@ function report(ref: string | null, extra: Partial<PanelReport> = {}): PanelRepo
     session: ref ? { ref, kind: 'file', label: 'synthetic', steps: 3, visibleSteps: 3, files: 0, records: 4 } : null,
     selected: null,
     playing: false,
+    scene: 'allowed',
     changes: { status: 'idle', repo: null, files: null, error: null },
     map: { status: 'idle', repo: null, parts: null, error: null },
     ...extra
@@ -149,7 +152,8 @@ const parse: ParseJsonFn = async (request, signal) => {
 }
 
 function makeEngine(options: { maxPanels?: number; graceMs?: number } = {}): TraceEngine {
-  const hub = new TraceHub({ parse, analyze: () => Promise.reject(new Error('not used')), root: () => root })
+  const pool = new Coordinator({ dir: null, core: () => new PoolCore({ parse }) })
+  const hub = new TraceHub({ pool, analyze: () => Promise.reject(new Error('not used')), root: () => root })
   return new TraceEngine({ hub, webRoot: web, graceMs: options.graceMs ?? 0, maxPanels: options.maxPanels })
 }
 
@@ -193,7 +197,7 @@ describe('canvas engine: panels', () => {
     expect(again.url).toBe(a.url)
     expect(new URL(b.url).port).toBe(new URL(a.url).port)
     expect(b.url).not.toBe(a.url)
-    expect(engine.stats()).toMatchObject({ panels: 2, serving: true })
+    expect((await engine.stats())).toMatchObject({ panels: 2, serving: true })
   })
 
   it('refuses more panels than the limit', async () => {
@@ -211,7 +215,7 @@ describe('canvas engine: panels', () => {
     const { url } = await engine.open('panel-a')
     engine.close('panel-a')
     await new Promise((r) => setTimeout(r, 20))
-    expect(engine.stats()).toMatchObject({ panels: 0, serving: false })
+    expect((await engine.stats())).toMatchObject({ panels: 0, serving: false })
     await expect(send(url)).rejects.toThrow()
   })
 })
@@ -261,7 +265,7 @@ describe('canvas engine: sessions', () => {
     const second = JSON.parse((await api(b.url, 'loadSession', [SESSION])).body)
     expect(second.value.session).toEqual(first.value.session)
     expect(parses).toBe(1)
-    expect(engine.stats().cache).toMatchObject({ entries: 1, hits: 1 })
+    expect((await engine.stats()).pool.cache).toMatchObject({ entries: 1, hits: 1 })
     // A handle belongs to the panel that loaded it.
     const foreign = JSON.parse((await api(b.url, 'repoForSession', [first.value.handle])).body)
     expect(foreign).toMatchObject({ ok: false, error: { code: 'unknown-handle' } })
@@ -277,7 +281,7 @@ describe('canvas engine: sessions', () => {
     const both = Promise.all([first, api(b.url, 'loadSession', [SESSION])])
     // The second request joins the running parse instead of queueing another.
     await new Promise((r) => setTimeout(r, 50))
-    expect(engine.stats().parses).toEqual({ running: 1, queued: 0 })
+    expect((await engine.stats()).pool.parses).toMatchObject({ running: 1, queued: 0 })
     release()
     const replies = await both
     expect(replies.map((r) => JSON.parse(r.body).ok)).toEqual([true, true])
@@ -358,7 +362,7 @@ describe('canvas engine: views', () => {
     await first.ended
     expect((await api(url, 'listSessions', [], { 'x-trace-client': 'client-aaaa' })).status).toBe(409)
     await expect(stream(`${url}events?client=client-aaaa`)).rejects.toMatchObject({ status: 409 })
-    expect(engine.stats().connectedViews).toBe(1)
+    expect((await engine.stats()).connectedViews).toBe(1)
     second.close()
   })
 

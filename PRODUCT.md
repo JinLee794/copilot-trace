@@ -26,7 +26,7 @@ Developers and reviewers who want to inspect a Copilot session stored on their o
 ## Scope of this first version
 
 - Electron desktop shell with a fictional first-launch demo and read-only local `events.jsonl` discovery/open flows.
-- The same views as a GitHub Copilot app canvas, served read-only from a loopback-only local server, with sessions and repositories chosen in the panel or named by Copilot.
+- The same views as a GitHub Copilot app canvas, served read-only from a loopback-only local server, with sessions and repositories chosen in the panel or named by Copilot, and with parsing, memory and live 3D scenes bounded for all of a user's conversations together.
 - Searchable, filterable, replayable process view with a 2.5D paper diorama, flat-list alternative, event inspector and sanitized evidence.
 - A story dialogue that stages the session as paper theatre: the kickoff request and later requests in a dialogue box spoken by a profile cutout, and a few short Copilot lines quoted verbatim from its recorded public messages at heuristically chosen, labelled moments. No generated, summarised or paraphrased text, and nothing from reasoning fields.
 - Read-only Git base/head and working-tree comparison for a selected repository, opening on a review board: changed areas as paper islands placed by the architecture map, changed files as cutouts by change kind, and the session as chronological beats with their recorded steps, before any single file's diff.

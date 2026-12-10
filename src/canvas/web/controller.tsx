@@ -1,16 +1,17 @@
 // Connects the TRACE page to its canvas panel: receives the server's commands over Server-Sent Events and applies them
 // through the renderer's own actions, reports what is on screen so canvas actions answer truthfully, suspends drawing
-// while the panel is hidden, and fits the three-column layout into a narrow side panel.
+// while the panel is hidden, holds one of the few live 3D scenes shared by every TRACE panel only while it shows one,
+// and fits the three-column layout into a narrow side panel.
 import { useEffect, useState, type ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { offerRepository, openChanges, openSessionById } from '../../renderer/src/actions'
 import { Glyph } from '../../renderer/src/components/glyphs'
 import { openMap } from '../../renderer/src/mapActions'
 import { playhead } from '../../renderer/src/playhead'
-import { setRenderPolicy, useRenderPolicy } from '../../renderer/src/renderPolicy'
+import { renderPolicy, setRenderPolicy, useRenderPolicy } from '../../renderer/src/renderPolicy'
 import { webglAvailable } from '../../renderer/src/scene/Diorama'
 import { emptyChanges, getState, setState, useTrace } from '../../renderer/src/store'
-import type { CanvasCommand, CanvasHello, PanelReport } from '../protocol'
+import type { CanvasCommand, CanvasHello, PanelReport, SceneMessage } from '../protocol'
 import { canvasApi, clientId, panelBase } from './install'
 import { RepoChooser } from './RepoChooser'
 import { watchVisibility } from './visibility'
@@ -18,6 +19,8 @@ import './canvas.css'
 
 const REPORT_DELAY_MS = 250
 const PLAYING_REPORT_DELAY_MS = 2000
+/** A hidden view keeps its scene this long, so switching straight back does not rebuild it. */
+const HIDDEN_RELEASE_MS = 5000
 
 const queue: CanvasCommand[] = []
 let draining = false
@@ -27,6 +30,72 @@ let gl: boolean | null = null
 let reportTimer = 0
 let lastReport = ''
 let source: EventSource | null = null
+let connected = false
+/** Whether this view has asked for a live scene (and holds or waits for one). */
+let sceneAsked = false
+let sceneGeneration = 0
+let sceneChain: Promise<void> = Promise.resolve()
+let hiddenTimer = 0
+
+/**
+ * Scene requests go out one after another, so a release can never overtake the request it answers. The answer itself
+ * arrives as a `scene` event on the stream, in order with later grants.
+ */
+function sceneCall(want: boolean, delayMs = 0): void {
+  const generation = sceneGeneration
+  sceneChain = sceneChain
+    .then(async () => {
+      if (delayMs > 0) await new Promise((done) => window.setTimeout(done, delayMs))
+      const result = await canvasApi.sceneSlot(want)
+      if (want && !result.ok && sceneAsked && generation === sceneGeneration) {
+        // Not connected (yet, or any more): ask again once the stream is back.
+        sceneAsked = false
+        setRenderPolicy({ scene: 'waiting' })
+      }
+    })
+    .catch(() => {})
+}
+
+function wantsScene(): boolean {
+  return !stopped && connected && visible && renderPolicy().sceneDemand > 0
+}
+
+/** Takes the scene down, then hands its slot back. */
+function giveUpScene(tellServer: boolean): void {
+  window.clearTimeout(hiddenTimer)
+  hiddenTimer = 0
+  if (!sceneAsked) return
+  sceneAsked = false
+  sceneGeneration++
+  setRenderPolicy({ scene: 'waiting' })
+  // A beat later, so React has unmounted the scene before another view may mount one.
+  if (tellServer) sceneCall(false, 50)
+}
+
+function syncScene(): void {
+  if (wantsScene()) {
+    window.clearTimeout(hiddenTimer)
+    hiddenTimer = 0
+    if (!sceneAsked) {
+      sceneAsked = true
+      sceneGeneration++
+      sceneCall(true)
+    }
+    return
+  }
+  if (!sceneAsked) return
+  const policy = renderPolicy()
+  if (!visible && connected && !stopped && policy.scene === 'allowed' && policy.sceneDemand > 0) {
+    if (!hiddenTimer) {
+      hiddenTimer = window.setTimeout(() => {
+        hiddenTimer = 0
+        if (!wantsScene()) giveUpScene(true)
+      }, HIDDEN_RELEASE_MS)
+    }
+    return
+  }
+  giveUpScene(connected)
+}
 
 function banner(message: string): void {
   let el = document.getElementById('canvas-banner')
@@ -48,6 +117,8 @@ function stop(message: string): void {
   source = null
   window.clearTimeout(reportTimer)
   reportTimer = 0
+  // The server has let go of this view's scene already.
+  giveUpScene(false)
   setRenderPolicy({ suspended: true })
   banner(message)
 }
@@ -122,6 +193,7 @@ export function buildReport(): PanelReport {
       : null,
     selected: s.selected,
     playing: s.playing,
+    scene: useRenderPolicy.getState().sceneDemand > 0 ? useRenderPolicy.getState().scene : 'none',
     changes: { status: s.changes.status, repo: s.changes.repo?.name ?? null, files: s.changes.set?.files.length ?? null, error: s.changes.error },
     map: { status: s.archMap.status, repo: s.archMap.repo?.name ?? null, parts: s.archMap.map?.nodes.length ?? null, error: s.archMap.error }
   }
@@ -152,9 +224,15 @@ function connect(): void {
   es.addEventListener('hello', (event) => {
     const hello = JSON.parse((event as MessageEvent<string>).data) as CanvasHello
     setRenderPolicy({ maxDpr: hello.policy.maxDpr, maxFps: hello.policy.maxFps })
+    connected = true
+    syncScene()
     // A new stream may follow a server restart that forgot this panel's state: say it all again.
     lastReport = ''
     scheduleReport()
+  })
+  es.addEventListener('scene', (event) => {
+    const message = JSON.parse((event as MessageEvent<string>).data) as SceneMessage
+    if (sceneAsked) setRenderPolicy({ scene: message.state === 'granted' ? 'allowed' : 'queued' })
   })
   es.addEventListener('progress', (event) => canvasApi.emitProgress(JSON.parse((event as MessageEvent<string>).data)))
   es.addEventListener('command', (event) => {
@@ -164,6 +242,9 @@ function connect(): void {
   es.addEventListener('superseded', () => stop('This TRACE view was opened again in another panel.'))
   es.addEventListener('closed', () => stop('This TRACE panel was closed.'))
   es.addEventListener('error', () => {
+    // The server lets go of a dropped view's scene; take it down too, and ask again on reconnecting.
+    connected = false
+    giveUpScene(false)
     // The browser retries a dropped stream by itself; a refused one is final.
     if (es.readyState === EventSource.CLOSED) stop('The TRACE canvas server is not running. Ask Copilot to open the panel again.')
   })
@@ -230,8 +311,13 @@ export function startCanvas(): void {
   watchVisibility(document.documentElement, (now) => {
     visible = now
     if (!stopped) setRenderPolicy({ suspended: !now })
+    syncScene()
     scheduleReport()
   })
   useTrace.subscribe(scheduleReport)
+  useRenderPolicy.subscribe((policy, previous) => {
+    if (policy.sceneDemand !== previous.sceneDemand) syncScene()
+    if (policy.scene !== previous.scene || (policy.sceneDemand > 0) !== (previous.sceneDemand > 0)) scheduleReport()
+  })
   connect()
 }

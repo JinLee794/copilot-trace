@@ -84,7 +84,7 @@ export function createTraceProvider(options) {
                 const input = ctx.input ?? {};
                 return current.showView(ctx.instanceId, compact({ tab: input.view, renderer: input.renderer }));
             }),
-        get_state: (ctx) => withPanel(ctx, (current) => ({ panel: current.summary(ctx.instanceId), engine: current.stats() })),
+        get_state: (ctx) => withPanel(ctx, async (current) => ({ panel: current.summary(ctx.instanceId), engine: await current.stats() })),
         list_sessions: (ctx) =>
             withPanel(ctx, async (current) => {
                 const input = ctx.input ?? {};

@@ -11,6 +11,8 @@ export interface CanvasApi extends TraceApi {
   openRepository(choice: string, handle: string | null): Promise<ApiResult<RepoInfo>>
   cancelLoad(): Promise<ApiResult<null>>
   reportState(report: PanelReport): Promise<ApiResult<null>>
+  /** Asks for, or gives up, one of the live 3D scenes shared by every TRACE panel of this user. */
+  sceneSlot(want: boolean): Promise<ApiResult<'granted' | 'queued' | 'released'>>
   /** The id or reference a handle was loaded from, so reports can name what is on screen. */
   refOf(handle: string | null): string | null
   /** The id or reference of the load in progress or last attempted. */
@@ -85,6 +87,7 @@ export function createHttpApi(options: HttpApiOptions): CanvasApi {
     openRepository: (choice, handle) => call('openRepository', choice, handle),
     cancelLoad: () => call('cancelLoad'),
     reportState: (report) => call('reportState', report),
+    sceneSlot: (want) => call('sceneSlot', want),
     refOf: (handle) => (handle === null ? null : (refs.get(handle) ?? null)),
     lastRequested: () => requested,
     emitProgress(p) {

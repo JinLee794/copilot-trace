@@ -1,5 +1,7 @@
 // How much drawing the host can afford. The desktop app keeps the defaults; an embedding host (the Copilot canvas) caps
-// pixel density and frame rate, and suspends drawing while its panel is hidden.
+// pixel density and frame rate, suspends drawing while its panel is hidden, and shares a small number of live 3D scenes
+// between all of its panels, so a view may have to list its steps until a scene is free.
+import { useEffect } from 'react'
 import { create } from 'zustand'
 
 export interface RenderPolicy {
@@ -9,9 +11,16 @@ export interface RenderPolicy {
   maxFps: number
   /** True while the view is not visible: nothing is drawn and playback is paused. */
   suspended: boolean
+  /**
+   * Whether the 3D scene may be mounted: `allowed`; `waiting` for the host's answer; or `queued` because the host's live
+   * scenes are all in use, in which case the steps are listed until one is free.
+   */
+  scene: 'allowed' | 'waiting' | 'queued'
+  /** How many places would mount the 3D scene now if allowed. A host that shares scenes asks for one while this is > 0. */
+  sceneDemand: number
 }
 
-export const DEFAULT_POLICY: RenderPolicy = { maxDpr: 2, maxFps: 0, suspended: false }
+export const DEFAULT_POLICY: RenderPolicy = { maxDpr: 2, maxFps: 0, suspended: false, scene: 'allowed', sceneDemand: 0 }
 
 export const useRenderPolicy = create<RenderPolicy>(() => ({ ...DEFAULT_POLICY }))
 
@@ -28,6 +37,15 @@ export function setRenderPolicy(patch: Partial<RenderPolicy>): void {
 export function cappedDpr(): number {
   const ratio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1
   return Math.min(renderPolicy().maxDpr, ratio)
+}
+
+/** Registers a place that would draw the 3D scene while `wants` is true. */
+export function useSceneDemand(wants: boolean): void {
+  useEffect(() => {
+    if (!wants) return
+    useRenderPolicy.setState((p) => ({ sceneDemand: p.sceneDemand + 1 }))
+    return () => useRenderPolicy.setState((p) => ({ sceneDemand: Math.max(0, p.sceneDemand - 1) }))
+  }, [wants])
 }
 
 /** Milliseconds between frames under the cap, or 0 when uncapped. */
