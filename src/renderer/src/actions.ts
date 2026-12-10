@@ -1,8 +1,9 @@
 // User-level operations that touch more than one piece of state: opening sessions, comparing a repository, jumping
 // between notable steps. Components call these; they never talk to the bridge directly.
 import type { LoadedSession } from '@core/api'
-import { defaultFilters } from '@core/filters'
+import { defaultFilters, type ChipId, type FilterState } from '@core/filters'
 import { WORKTREE_HEAD, type RepoInfo } from '@core/gitTypes'
+import { pathsMatchBySuffix } from '@core/paths'
 import { isQuestion } from '@core/playback'
 import type { TraceStep } from '@core/types'
 import { gitFor, loadDemoSession, native } from './bridge'
@@ -21,6 +22,7 @@ function applyLoaded(loaded: LoadedSession): void {
     tab: 'process',
     filters: defaultFilters(),
     changes: emptyChanges(),
+    changesQuery: '',
     dialog: null,
     announce: `Opened ${loaded.session.source.label}`
   })
@@ -82,6 +84,24 @@ export function selectStep(index: number): void {
   seekStep(index)
 }
 
+export function updateFilters(patch: Partial<FilterState>): void {
+  setState({ filters: { ...getState().filters, ...patch } })
+}
+
+export function toggleChip(id: ChipId): void {
+  const { chips } = getState().filters
+  updateFilters({ chips: { ...chips, [id]: !chips[id] } })
+}
+
+export function toggleExt(ext: string): void {
+  const { exts } = getState().filters
+  updateFilters({ exts: exts.includes(ext) ? exts.filter((e) => e !== ext) : [...exts, ext] })
+}
+
+export function resetFilters(): void {
+  setState({ filters: defaultFilters() })
+}
+
 /** Selects the first step that touched a file, or the next one after the current step when it already sits on it. */
 export function selectFirstTouch(path: string): void {
   const { steps } = playhead
@@ -118,6 +138,12 @@ export async function openChanges(): Promise<void> {
   if (!found.ok) setState({ changes: { ...emptyChanges(), status: 'error', error: found.error.message } })
   else if (!found.value) setState({ changes: { ...emptyChanges(), status: 'no-repo' } })
   else await adoptRepository(found.value)
+}
+
+/** Opens "Final changes", locating the session's repository again after a failure or when none was found. */
+export function retryChanges(): Promise<void> {
+  setState({ changes: emptyChanges() })
+  return openChanges()
 }
 
 /** Lets the person choose a repository folder (the main process shows the dialog; the page never sees the path). */
@@ -161,6 +187,13 @@ export async function compareRange(repo: RepoInfo, base: string, head: string): 
 
 export function selectChangedFile(path: string | null): void {
   setState({ changes: { ...getState().changes, file: path } })
+}
+
+/** Opens "Final changes" on the repository file that a recorded step touched, when the comparison contains it. */
+export async function showInChanges(path: string): Promise<void> {
+  await openChanges()
+  const match = getState().changes.set?.files.find((f) => pathsMatchBySuffix(path, f.path))
+  if (match) selectChangedFile(match.path)
 }
 
 export { WORKTREE_HEAD }

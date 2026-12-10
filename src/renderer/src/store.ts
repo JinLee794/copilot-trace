@@ -54,6 +54,8 @@ export interface TraceState {
   speed: number
 
   changes: ChangesState
+  /** Path filter for the changed-files list in "Final changes". */
+  changesQuery: string
   announce: string
 }
 
@@ -81,6 +83,7 @@ export const useTrace = create<TraceState>(() => ({
   speed: 1,
 
   changes: emptyChanges(),
+  changesQuery: '',
   announce: ''
 }))
 
