@@ -8,9 +8,19 @@ The app opens on a clearly labelled fictional demo. To inspect real data, use **
 
 Directory lanes are drawn as stepped paper platform islands; island heights are decorative only. The earlier continuous-lane look is kept for comparison in `docs/screenshot-demo-before-platforms.png`.
 
+### More views
+
+**Final changes** opens on a review board: changed areas of the repository as paper islands, a summary of what changed and how the session went about it, and the recorded beats.
+
 ![The Final changes review board in the fictional demo: changed areas, summary and recorded beats](docs/screenshot-review.png)
 
-With a beat selected, the board draws its numbered route and the panel lists its recorded steps: `docs/screenshot-review-beat.png`.
+With a beat selected, the board draws its numbered route and the panel lists its recorded steps: `docs/screenshot-review-beat.png`. Selecting a changed file goes one step deeper, to its diff and the recorded steps that name it.
+
+![TRACE Final changes with one file selected in the fictional demo: its recorded steps and diff](docs/showcase/final-changes.png)
+
+**Architecture** turns a repository into a navigable map of components, connections, entry points and infrastructure.
+
+![TRACE Architecture map of the fictional acme-portal repository](docs/showcase/architecture.png)
 
 The earlier Final changes view, a per-file replay, is kept for comparison in `docs/screenshot-review-before.png`. The same board before its paper material (grain, fluted cardboard edges, die-cut cutouts) is in `docs/screenshot-review-before-paper.png`.
 
@@ -56,6 +66,12 @@ Capture the fictional demo at its recorded question:
 
 ```sh
 npm run e2e -- --screenshot docs/screenshot-demo.png
+```
+
+Capture the Architecture and file-level Final changes screenshots shown above. The runner uses only the fictional demo and checks that local paths are not visible before saving:
+
+```sh
+npm run e2e -- --showcase-dir docs/showcase
 ```
 
 Benchmark the streaming importer with a local log:
