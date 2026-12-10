@@ -1,0 +1,506 @@
+/* The centre stage: ivory paper, the parallax backdrop, the diorama's HTML overlays and the controls floating over it. */
+
+.stage {
+  --st-text: var(--charcoal);
+  --st-muted: #4a4f6b;
+  --cam-x: 0;
+  position: relative;
+  margin: 10px;
+  border-radius: 16px;
+  overflow: hidden;
+  isolation: isolate;
+  container: stage / inline-size;
+  background-color: var(--ivory);
+  /* A faint paper grain, so the sheet reads as card stock and not a flat fill. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.25 0 0 0 0 0.22 0 0 0 0 0.15 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.05),
+    0 18px 40px rgba(4, 7, 18, 0.4);
+}
+
+.stage[data-view='list'] {
+  --st-text: var(--text);
+  --st-muted: var(--muted);
+  background: var(--ink-2);
+}
+
+.stage[data-view='list'] .backdrop {
+  display: none;
+}
+
+/* Backdrop: three paper layers that drift slower than the scene. */
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.bd-layer {
+  position: absolute;
+  left: -760px;
+  display: block;
+  width: calc(100% + 760px);
+  will-change: transform;
+}
+
+.bd-clouds {
+  top: 28px;
+  transform: translateX(mod(calc(var(--cam-x) * -0.18px), 760px));
+}
+
+.bd-far {
+  bottom: 56px;
+  transform: translateX(mod(calc(var(--cam-x) * -0.42px), 760px));
+}
+
+.bd-near {
+  bottom: 0;
+  transform: translateX(mod(calc(var(--cam-x) * -0.7px), 760px));
+}
+
+.diorama {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.diorama canvas {
+  display: block;
+  outline: none;
+}
+
+/* Lane tabs: placed by the scene each frame through an inline transform, so only the anchor point is set here. */
+
+.lane-tabs {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.lane-tab {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 22px;
+  margin-top: -22px;
+  padding: 0 8px 0 10px;
+  border: 1.5px solid var(--tab-edge, #8f86ee);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: var(--tab-top, #d9d5ff);
+  color: var(--tab-ink, #2a2f45);
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.lane-tab-name {
+  font: 600 11.5px/1 var(--mono);
+}
+
+.lane-tab-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(42, 47, 69, 0.14);
+  font: 700 10px/1 var(--mono);
+}
+
+.hover-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  display: grid;
+  gap: 1px;
+  max-width: 260px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--ink-1);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.hover-card strong {
+  overflow: hidden;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hover-card span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Breadcrumbs: the last few steps up to the playhead. */
+
+.crumbs {
+  position: absolute;
+  bottom: 12px;
+  left: 14px;
+  z-index: 4;
+  display: flex;
+  gap: 6px;
+  max-width: calc(100% - 28px);
+  list-style: none;
+  pointer-events: none;
+}
+
+.crumbs li {
+  overflow: hidden;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(251, 246, 234, 0.94);
+  box-shadow:
+    0 1px 0 rgba(42, 47, 69, 0.14),
+    0 3px 10px rgba(42, 47, 69, 0.14);
+  color: var(--charcoal);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crumbs li[data-current] {
+  background: var(--lavender);
+}
+
+.crumbs li[data-asking] {
+  background: var(--amber);
+}
+
+/* Controls over the stage */
+
+.stage-controls {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  gap: 10px;
+  transform: translateX(-50%);
+}
+
+.app[data-tab='changes'] .stage-controls {
+  right: 12px;
+  left: auto;
+  transform: none;
+}
+
+.mode-control {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(21, 27, 51, 0.94);
+  box-shadow: 0 4px 16px rgba(4, 7, 18, 0.3);
+}
+
+.mode-control button {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    background-color 0.12s,
+    color 0.12s;
+}
+
+.mode-control button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.mode-control button[aria-pressed='true'] {
+  background: var(--lavender);
+  color: var(--ink-1);
+}
+
+.stage-title {
+  position: absolute;
+  top: 12px;
+  right: 390px;
+  left: 16px;
+  z-index: 4;
+  color: var(--st-text);
+  pointer-events: none;
+}
+
+.stage-title h2 {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-title p {
+  color: var(--st-muted);
+  font-size: 12px;
+}
+
+.find-copilot {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  z-index: 6;
+  display: none;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--charcoal);
+  box-shadow: 0 6px 18px rgba(42, 47, 69, 0.4);
+  color: var(--paper);
+  font-weight: 650;
+  transform: translateX(-50%);
+}
+
+.find-copilot:hover {
+  background: #3a4060;
+}
+
+.stage[data-mode='inspect'][data-head-off='true'] .find-copilot {
+  display: inline-flex;
+}
+
+.hud {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 2px 14px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(21, 27, 51, 0.94);
+  color: var(--text);
+  font: 11px/1.5 var(--mono);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.hud > div {
+  display: contents;
+}
+
+.hud dt {
+  color: var(--muted);
+}
+
+.hud dd {
+  text-align: right;
+}
+
+/* Lists, empty and loading states */
+
+.stage-list {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  padding-top: 52px;
+}
+
+.stage-note {
+  margin: 0 16px 10px;
+}
+
+.stage-list .event-list {
+  border-top: 1px solid var(--line-soft);
+}
+
+.empty-state {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 56px 28px 28px;
+  color: var(--st-text);
+  text-align: center;
+  pointer-events: none;
+}
+
+.empty-state > * {
+  pointer-events: auto;
+}
+
+.empty-state h2 {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.empty-state p {
+  max-width: 46ch;
+  color: var(--st-muted);
+  line-height: 1.55;
+}
+
+.empty-state .state-actions {
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.empty-state .button {
+  border-color: var(--charcoal);
+  background: var(--charcoal);
+  color: var(--paper);
+}
+
+.empty-state .button:hover:not(:disabled) {
+  border-color: #3a4060;
+  background: #3a4060;
+}
+
+.stage[data-view='list'] .empty-state .button {
+  border-color: color-mix(in srgb, var(--lavender) 42%, var(--line));
+  background: color-mix(in srgb, var(--lavender) 15%, var(--ink-3));
+  color: var(--text);
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  background: rgba(15, 20, 38, 0.55);
+}
+
+.overlay-card {
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100% - 48px));
+  padding: 18px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--ink-2);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+}
+
+.overlay-title {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.overlay-sub {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ink-4);
+  overflow: hidden;
+}
+
+.progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--lavender);
+}
+
+.progress[data-indeterminate] > span {
+  width: 38%;
+  animation: trace-indeterminate 1.3s ease-in-out infinite;
+}
+
+@keyframes trace-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(270%);
+  }
+}
+
+:root[data-motion='reduce'] .progress[data-indeterminate] > span {
+  width: 100%;
+  animation: none;
+  opacity: 0.45;
+}
+
+.overlay-banner {
+  position: absolute;
+  top: 60px;
+  left: 50%;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 10px 14px;
+  border: 1px solid rgba(239, 122, 107, 0.55);
+  border-radius: 12px;
+  background: var(--ink-2);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  transform: translateX(-50%);
+}
+
+.overlay-banner .glyph {
+  color: var(--coral);
+}
+
+.overlay-banner p {
+  min-width: 0;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.overlay-banner .link-button {
+  flex-shrink: 0;
+}
+
+/* A failed load shows the empty state alone on the sheet, with no controls to drive. */
+.stage-failed .empty-state {
+  padding-top: 28px;
+}
+
+/* A narrow stage drops the decoration and stacks the controls under the title. */
+@container stage (max-width: 760px) {
+  .crumbs {
+    display: none;
+  }
+
+  .stage-title {
+    right: 16px;
+  }
+
+  .app[data-tab='changes'] .stage-controls {
+    top: 58px;
+    right: auto;
+    left: 14px;
+  }
+
+  .app[data-tab='changes'] .stage[data-view='list'] .stage-list,
+  .app[data-tab='changes'] .stage-list {
+    padding-top: 98px;
+  }
+}

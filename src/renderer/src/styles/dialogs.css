@@ -1,0 +1,281 @@
+/* Modal dialogs: import report, help and the session picker. They use the native dialog element. */
+
+/* The dialog box is exactly the card, so a click that lands on the dialog itself is a click on the backdrop. */
+.modal {
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  overflow: visible;
+}
+
+.modal::backdrop {
+  background: rgba(7, 10, 22, 0.66);
+}
+
+.modal-card {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 48px));
+  max-height: calc(100vh - 64px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--ink-2);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+}
+
+.modal[data-wide] .modal-card {
+  width: min(760px, calc(100vw - 48px));
+}
+
+.modal-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px 8px 20px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.modal-head h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.modal-body {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px 20px 22px;
+  overflow: auto;
+}
+
+.modal-body > .sec-title {
+  margin: 8px 0 -4px;
+}
+
+.modal-body > .empty-note {
+  padding: 6px 0;
+}
+
+/* Import report */
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 14px 20px;
+  padding: 2px 0 6px;
+}
+
+.stat {
+  display: grid;
+  gap: 2px;
+}
+
+.stat dt {
+  order: 2;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stat dd {
+  order: 1;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.stat[data-tone='warn'] dd {
+  color: var(--amber);
+}
+
+.diag-group {
+  display: grid;
+  gap: 4px;
+}
+
+.diag-group h4 {
+  font-size: 12.5px;
+}
+
+.diag-group[data-severity='error'] h4 {
+  color: #ffbcb2;
+}
+
+.diag-group[data-severity='warn'] h4 {
+  color: var(--amber);
+}
+
+.diag-group[data-severity='info'] h4 {
+  color: var(--muted);
+}
+
+.diag-list {
+  display: grid;
+  list-style: none;
+}
+
+.diag-list li {
+  display: grid;
+  gap: 1px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line-soft);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.diag-meta {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.diag-meta:empty {
+  display: none;
+}
+
+.type-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+}
+
+.type-list li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.type-list span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Help */
+
+.keys {
+  display: grid;
+  gap: 4px;
+}
+
+.keys > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+}
+
+.keys dt {
+  display: flex;
+  gap: 4px;
+}
+
+.keys dd {
+  color: var(--muted);
+}
+
+.defs {
+  display: grid;
+  gap: 10px;
+}
+
+.defs > div {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.defs dt {
+  font-weight: 650;
+}
+
+.defs dd {
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+/* Sessions */
+
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.session-filter {
+  position: relative;
+}
+
+.session-filter .glyph {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+  color: var(--faint);
+  pointer-events: none;
+}
+
+.session-filter input {
+  padding-left: 32px;
+}
+
+.session-list {
+  position: relative;
+  height: 324px;
+  max-height: 45vh;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--ink-1);
+  overflow: auto;
+}
+
+.session-row {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  height: 54px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line-soft);
+  cursor: pointer;
+}
+
+.session-row:hover {
+  background: rgba(185, 180, 245, 0.07);
+}
+
+.session-row[data-current] {
+  background: var(--ink-3);
+  box-shadow: inset 0 0 0 1.5px rgba(185, 180, 245, 0.7);
+}
+
+.session-title,
+.session-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-title {
+  font-weight: 600;
+}
+
+.session-sub {
+  color: var(--muted);
+  font-size: 11.5px;
+}

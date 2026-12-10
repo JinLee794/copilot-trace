@@ -13,11 +13,23 @@ import { useDerived } from './derived'
 import { configurePlayhead } from './playhead'
 import { Stage } from './scene/Stage'
 import { installShortcuts } from './shortcuts'
-import { getState, setState, useTrace } from './store'
+import { getState, reducedMotion, setState, useTrace } from './store'
 
 export function App(): ReactElement {
   const derived = useDerived()
   const tab = useTrace((s) => s.tab)
+  const motion = useTrace((s) => s.motion)
+
+  // CSS reads one attribute, whether the preference came from the setting or from the operating system.
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const apply = (): void => {
+      document.documentElement.dataset.motion = reducedMotion(motion) ? 'reduce' : 'full'
+    }
+    apply()
+    query.addEventListener('change', apply)
+    return () => query.removeEventListener('change', apply)
+  }, [motion])
 
   // Child effects run first, so the timeline is already subscribed when the playhead announces the new order.
   useEffect(() => {
