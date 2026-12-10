@@ -37,15 +37,21 @@ export interface TraceApi {
   platform: string
   listSessions(): Promise<ApiResult<SessionList>>
   loadSession(id: string): Promise<ApiResult<LoadedSession>>
-  /** Opens the native file dialog. Resolves to null when the user cancels. */
-  pickEventsFile(): Promise<ApiResult<LoadedSession | null>>
+  /**
+   * Opens the native file dialog. Resolves to null when the user cancels. Absent where there is no native dialog (the
+   * Copilot canvas), which offers only discovered sessions and logs that Copilot opens for it.
+   */
+  pickEventsFile?(): Promise<ApiResult<LoadedSession | null>>
   releaseSession(handle: string): Promise<void>
   getEvidence(handle: string, refs: RawRef[]): Promise<ApiResult<RawEvidence[]>>
   onLoadProgress(listener: (progress: LoadProgress) => void): () => void
 
   /** Repository containing the session's recorded working directory, if there is one. */
   repoForSession(handle: string): Promise<ApiResult<RepoInfo | null>>
-  /** Opens the native folder dialog. Resolves to null when the user cancels. */
+  /**
+   * Lets the person choose a repository: the native folder dialog in the desktop app, an in-page list of known
+   * repositories in the Copilot canvas. Resolves to null when the user cancels.
+   */
   pickRepo(handle: string | null): Promise<ApiResult<RepoInfo | null>>
   compare(repoToken: string, base: string, head: string): Promise<ApiResult<ChangeSet>>
   fileDiff(compareId: string, path: string): Promise<ApiResult<FileDiff>>

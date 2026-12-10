@@ -4,26 +4,11 @@ import { dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'el
 import type { AnalyzeInput, CodebaseMap } from '../core/arch/types'
 import { CHANNELS, type ApiResult, type LoadedSession } from '../core/api'
 import type { RepoInfo } from '../core/gitTypes'
-import { redactHome } from '../core/paths'
 import { analyzeInWorker } from './analysis'
+import { failure } from './apiErrors'
 import { defaultSessionRoot } from './discovery'
 import { GitError, GitService } from './git'
-import { friendlyError, type SessionService } from './sessions'
-
-const GIT_MESSAGES: Partial<Record<string, string>> = {
-  'git-missing': 'Git was not found on this computer, so the final-changes view is unavailable.',
-  'not-a-repo': 'That folder is not inside a Git repository.',
-  'unknown-token': 'That repository or comparison is no longer open. Select the repository again.',
-  'unknown-file': 'That file is not part of this comparison.'
-}
-
-function failure(error: unknown): { ok: false; error: { code: string; message: string } } {
-  if (error instanceof GitError) {
-    return { ok: false, error: { code: error.code, message: GIT_MESSAGES[error.code] ?? redactHome(error.message).slice(0, 300) } }
-  }
-  const e = friendlyError(error)
-  return { ok: false, error: { code: e.code, message: e.message } }
-}
+import type { SessionService } from './sessions'
 
 export function registerIpc(
   window: () => BrowserWindow | null,

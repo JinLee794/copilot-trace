@@ -11,6 +11,7 @@ import { setCameraMode } from '../actions'
 import type { Derived } from '../derived'
 import { KIND_LABEL, STATUS_LABEL } from '../labels'
 import { playhead, seekPos, subscribePlayhead } from '../playhead'
+import { minFrameGapMs, useRenderPolicy } from '../renderPolicy'
 import { getState, reducedMotion, useTrace } from '../store'
 import { AVATAR_HOVER, CameraRig, cameraOffset, halfSpanX, LANE_HALF_FRONT, pathPoint, worldXAtScreen, type Point3 } from './camera'
 import type { Mood } from './paint'
@@ -85,7 +86,9 @@ function Scene({ derived, tabs, stage, tip, onHover, onContextLost }: SceneProps
     cost: 0,
     parallax: Number.NaN,
     tabShown: [] as boolean[],
-    headOff: ''
+    headOff: '',
+    /** A follow-up frame waiting out the frame-rate cap. */
+    capTimer: 0
   })
 
   // A scene that is gone must not leave its counters behind: a new scene counts its frames from 1, so stale numbers would read as a stall.
@@ -93,9 +96,16 @@ function Scene({ derived, tabs, stage, tip, onHover, onContextLost }: SceneProps
     () => () => {
       world.dispose()
       delete probe().perf
+      if (driver.current.capTimer) window.clearTimeout(driver.current.capTimer)
     },
     [world]
   )
+
+  // Coming back from a hidden panel: the canvas drew nothing while suspended, so draw the current state once.
+  const suspended = useRenderPolicy((p) => p.suspended)
+  useEffect(() => {
+    if (!suspended) invalidate()
+  }, [suspended, invalidate])
 
   // New data: rebuild the world from the layout this component was handed and forget the old framing.
   useEffect(() => {
@@ -353,7 +363,16 @@ function Scene({ derived, tabs, stage, tip, onHover, onContextLost }: SceneProps
       cameraX: Number(rig.x.toFixed(2))
     }
 
-    if (moving || pending) state.invalidate()
+    if (moving || pending) {
+      const gap = minFrameGapMs()
+      if (gap <= 0) state.invalidate()
+      else if (!d.capTimer) {
+        d.capTimer = window.setTimeout(() => {
+          d.capTimer = 0
+          state.invalidate()
+        }, Math.max(0, gap - (performance.now() - started)))
+      }
+    }
   })
 
   return <primitive object={world.root} />
@@ -391,6 +410,8 @@ export function Diorama({ derived, stage, onContextLost }: DioramaProps): ReactE
   const tabs = useRef<(HTMLElement | null)[]>([])
   const tip = useRef<HTMLDivElement | null>(null)
   const [hover, setHover] = useState(-1)
+  const maxDpr = useRenderPolicy((p) => p.maxDpr)
+  const suspended = useRenderPolicy((p) => p.suspended)
   const lanes = derived.layout.lanes
   const hoverStep = hover >= 0 ? derived.steps[derived.order[hover]] : undefined
 
@@ -399,8 +420,8 @@ export function Diorama({ derived, stage, onContextLost }: DioramaProps): ReactE
       <Canvas
         orthographic
         flat
-        frameloop="demand"
-        dpr={[1, 2]}
+        frameloop={suspended ? 'never' : 'demand'}
+        dpr={[1, maxDpr]}
         gl={{ antialias: true, alpha: true, powerPreference: 'low-power' }}
         camera={{ near: 1, far: 300, zoom: 40, position: [0, 0, 100] }}
         style={{ touchAction: 'none' }}

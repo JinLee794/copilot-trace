@@ -316,7 +316,7 @@ function SessionsDialog(): ReactElement {
         <button type="button" className="button" onClick={() => openDemo()} aria-current={demoOpen ? 'true' : undefined}>
           {demoOpen ? 'Fictional demo (open)' : 'Open the fictional demo'}
         </button>
-        {native && (
+        {native?.pickEventsFile && (
           <button type="button" className="button" onClick={() => void openFileDialog()}>
             Open an events.jsonl file…
           </button>

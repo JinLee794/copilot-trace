@@ -7,6 +7,7 @@ import { pathsMatchBySuffix } from '@core/paths'
 import { findStep, isQuestion } from '@core/playback'
 import type { TraceStep } from '@core/types'
 import { gitFor, loadDemoSession, native } from './bridge'
+import { openMap } from './mapActions'
 import { playhead, posOf, resetPlayhead, seekPos, seekStep } from './playhead'
 import { emptyChanges, emptyMap, getState, setState, type CameraMode } from './store'
 
@@ -23,6 +24,18 @@ export function locateRepository(): Promise<ApiResult<RepoInfo | null>> | null {
 
 export function forgetRepositoryLookup(): void {
   located = null
+}
+
+/**
+ * Makes `repo` the repository for the open session, as if it had been found from the session's working folder, and
+ * reloads whichever repository view is showing. Used when the host hands over a repository (the canvas's agent action).
+ */
+export function offerRepository(repo: RepoInfo): void {
+  const { handle, tab } = getState()
+  located = { handle, found: Promise.resolve({ ok: true, value: repo }) }
+  setState({ changes: emptyChanges(), archMap: emptyMap() })
+  if (tab === 'changes') void openChanges()
+  else if (tab === 'map') void openMap()
 }
 
 function applyLoaded(loaded: LoadedSession): void {
@@ -60,7 +73,7 @@ export async function openSessionById(id: string, label: string): Promise<void> 
 }
 
 export async function openFileDialog(): Promise<void> {
-  if (!native) return
+  if (!native?.pickEventsFile) return
   setState({ load: { status: 'loading', label: 'the chosen file' }, dialog: null })
   const result = await native.pickEventsFile()
   if (!result.ok) setState({ load: { status: 'error', message: result.error.message } })

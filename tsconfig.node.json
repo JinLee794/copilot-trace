@@ -30,6 +30,9 @@
     "src/preload/**/*.ts",
     "src/core/**/*.ts",
     "src/demo/**/*.ts",
+    "src/canvas/protocol.ts",
+    "src/canvas/server/**/*.ts",
+    "vite.canvas.config.ts",
     "tests/**/*.ts"
   ]
 }

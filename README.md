@@ -75,6 +75,31 @@ Select `config/session.json` in **Changed files**. The diff shows that the sessi
 2. Press `/` to search steps, files or commands. If a message seems missing, enable **Replies**, which is off by default. Click the **record count** at the bottom right for the import report: it lists malformed lines, oversized records and event types TRACE didn't recognize.
 3. For a Git comparison, open **Final changes**. If TRACE can't find the original checkout, use **Choose repository…** and select it yourself. Pick **Base** and **Compare** to inspect local refs or uncommitted changes. This reads local Git state; it doesn't fetch a pull request or reconstruct the files as they were at every step.
 
+## Use TRACE as a Copilot canvas
+
+The same Process, Final changes and Architecture views can open as a panel beside a GitHub Copilot app conversation. The repository ships a project canvas extension in [`.github/extensions/copilot-trace`](.github/extensions/copilot-trace); the desktop app is unchanged and still builds and runs as before.
+
+1. Build the canvas once (and again after pulling changes): `npm ci && npm run build:canvas`. This writes `out/canvas/`.
+2. Open a Copilot session in this repository. The **TRACE** canvas is listed but its extension does not start until a canvas is opened. Ask Copilot to open it, or call `open_canvas` with canvas id `trace` and any of:
+
+   | Input | Meaning |
+   | --- | --- |
+   | `sessionId` | A session id under `~/.copilot/session-state` (or `$COPILOT_HOME/session-state`), or `"current"` for the conversation that opens the canvas |
+   | `eventsPath` | An absolute path to a local `events.jsonl` |
+   | `repositoryPath` | An absolute path to a local Git repository for **Final changes** and **Architecture** |
+   | `view` | `process`, `changes` or `map` |
+   | `renderer` | `scene` (the paper diorama) or `list` (no WebGL needed) |
+
+   With no session given, the panel opens the session picker.
+3. Copilot can drive an open panel with canvas actions: `open_session`, `show_view`, `get_state`, `list_sessions` and `choose_repository`. `get_state` and `list_sessions` return counts, labels, ids and titles, never log content.
+
+What differs from the desktop app:
+
+- There is no native file dialog. Pick a session in the panel, or have Copilot name one by id or path. **Choose repository…** offers the session's own repository, ones Copilot named, the conversation's working folder and repositories recent sessions worked in.
+- Reopening a panel with the same instance id shows the same panel and session again. A second panel on the same log reuses its parsed copy.
+- One extension process serves every TRACE panel. It parses one log at a time (three more may wait; further requests are refused as busy), cancels work nobody is waiting for, and keeps parsed sessions in a cache bounded by size (192 MiB by default; set `TRACE_CANVAS_CACHE_MB`, 16–4096). At most four panels are open at once. Closing the last panel stops the server after 15 seconds and frees everything; the process ends with its Copilot connection and leaves nothing running.
+- The page stops drawing while the panel is hidden, caps the scene's pixel ratio at 1.5 and playback at 30 frames per second, and lists the steps instead of drawing them when WebGL is unavailable.
+
 ## What the evidence can tell you
 
 | Label | How to read it |
@@ -125,6 +150,7 @@ TRACE reads logs and repositories without changing them or executing commands fo
 - Filesystem access, session discovery, parsing, evidence reads and Git operations stay in Electron's main process. The renderer receives opaque handles and a narrow preload bridge, not arbitrary filesystem access.
 - Imported content is displayed as inert text. Reasoning/thinking field values are withheld from imported and raw evidence views; their field names may remain visible in sanitized evidence. Secret-looking values are masked.
 - The renderer has no network access. The only page permission is sanitized clipboard writing.
+- In the Copilot canvas, the extension process takes the main process's place. It listens on `127.0.0.1` only, on a random port, under an unguessable per-panel path. It answers only requests addressed to that loopback host, refuses API calls from another origin or not sent as JSON, and serves the page with a policy that allows connections to its own origin only. The page never sends a file path: it names sessions by id, and logs or repositories Copilot named by path through references that only that panel can use.
 - Git is invoked without a shell and through a read-only command allowlist. Hooks, external diff, pager, fsmonitor, protocol-ext and configured content filters are neutralized or disabled; worktree inspection fails closed if filter configuration cannot be handled safely. Lazy fetching of missing objects is disabled, so a partial clone never reaches for the network.
 - Architecture reads a repository through the same guarded service: it lists files with `ls-files`/`ls-tree` and reads blobs with `cat-file`, or reads the working tree through the guarded file reader, and runs the analysis in a worker thread with a time limit. It never runs a build, a script, a package manager or any code from the repository, and it does not use the network.
 
@@ -163,7 +189,9 @@ TRACE_BENCH_FILE="$HOME/.copilot/session-state/<session-id>/events.jsonl" npm ru
 
 Add `TRACE_BENCH_DUMP=1` to print per-step titles. Benchmark output can contain text from the chosen log; keep it private.
 
-`TRACE_SESSION_ROOT`, `TRACE_E2E_FILE` and `TRACE_E2E_REPO` are test/automation overrides read by Electron's main process. They are not renderer inputs or general application settings. The e2e and media scripts set them to temporary synthetic data.
+`TRACE_SESSION_ROOT`, `TRACE_E2E_FILE` and `TRACE_E2E_REPO` are test/automation overrides read by Electron's main process. They are not renderer inputs or general application settings. The e2e and media scripts set them to temporary synthetic data. The canvas server also honours `TRACE_SESSION_ROOT`.
+
+The Copilot canvas is built separately from the desktop app with `npm run build:canvas` ([vite.canvas.config.ts](vite.canvas.config.ts)): the unchanged renderer with an HTTP bridge (`src/canvas/web`) goes to `out/canvas/web`, and the loopback server (`src/canvas/server`) with the desktop app's parse and analysis workers goes to `out/canvas/server`. `npm test` covers the server, its limits and the extension, including a check that a built server parses in its worker and that its process exits with its connection.
 
 Design direction and history are in [DESIGN.md](DESIGN.md); product scope is in [PRODUCT.md](PRODUCT.md).
 

@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "trace",
+      "displayName": "TRACE",
+      "description": "Inspect a local Copilot session log read-only: paper-diorama replay, review board of final changes and architecture map.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "description": "Copilot session id under the session-state folder, or \"current\" for the session that opens the canvas."
+          },
+          "eventsPath": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 4096,
+            "description": "Absolute path of a local events.jsonl log to open read-only."
+          },
+          "repositoryPath": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 4096,
+            "description": "Absolute path of a local Git repository to compare and map, read-only."
+          },
+          "view": {
+            "type": "string",
+            "enum": ["process", "changes", "map"],
+            "description": "Tab to show: process replay, final changes review board, or architecture map."
+          },
+          "renderer": {
+            "type": "string",
+            "enum": ["scene", "list"],
+            "description": "Draw the process as the 3D paper scene, or as a plain list that needs no WebGL."
+          }
+        }
+      },
+      "actions": [
+        {
+          "name": "open_session",
+          "description": "Show a session log in this panel and wait until it is displayed. Give sessionId (or \"current\") or an absolute eventsPath.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sessionId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
+              "eventsPath": { "type": "string", "minLength": 2, "maxLength": 4096 }
+            },
+            "anyOf": [{ "required": ["sessionId"] }, { "required": ["eventsPath"] }]
+          }
+        },
+        {
+          "name": "show_view",
+          "description": "Switch the panel's tab (process, changes, map) and/or the process renderer (scene or list).",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "view": { "type": "string", "enum": ["process", "changes", "map"] },
+              "renderer": { "type": "string", "enum": ["scene", "list"] }
+            }
+          }
+        },
+        {
+          "name": "get_state",
+          "description": "Report what the panel shows (session, step counts, tab, renderer, visibility, load errors) and the shared engine's resource use. Returns counts and labels only, never log content."
+        },
+        {
+          "name": "list_sessions",
+          "description": "List the most recent local Copilot sessions TRACE can open, newest first: id, title, folder name, last update and size.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "query": { "type": "string", "maxLength": 200, "description": "Keep sessions whose title, folder or id contains this text." },
+              "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+            }
+          }
+        },
+        {
+          "name": "choose_repository",
+          "description": "Use a local Git repository (absolute path) for this panel's Final changes and Architecture views. Read-only.",
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path"],
+            "properties": {
+              "path": { "type": "string", "minLength": 2, "maxLength": 4096 }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

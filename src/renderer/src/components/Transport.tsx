@@ -13,6 +13,7 @@ import { jumpNotable, toggleFollow } from '../actions'
 import type { Derived } from '../derived'
 import { stepLabel, STATUS_LABEL } from '../labels'
 import { playhead, scrubTo, seekPos, setSpeed, stepBy, subscribePlayhead, togglePlay } from '../playhead'
+import { cappedDpr } from '../renderPolicy'
 import { FONT, MONO } from '../scene/theme'
 import { useTrace } from '../store'
 import { Glyph } from './glyphs'
@@ -499,7 +500,7 @@ function Timeline({ derived }: { derived: Derived }): ReactElement {
     const resize = (): void => {
       m.w = el.clientWidth
       m.h = el.clientHeight
-      m.dpr = Math.min(2, window.devicePixelRatio || 1)
+      m.dpr = cappedDpr()
       for (const canvas of [base, top]) {
         canvas.width = Math.max(1, Math.round(m.w * m.dpr))
         canvas.height = Math.max(1, Math.round(m.h * m.dpr))

@@ -3,6 +3,7 @@
 import { advance, clampU, MIN_DWELL_MS, SPEEDS, stepBy as stepPlayState, type PlayState, type Track } from '@core/playback'
 import { positionAtOrAfter } from '@core/filters'
 import type { TraceStep } from '@core/types'
+import { minFrameGapMs, renderPolicy, useRenderPolicy } from './renderPolicy'
 import { getState, setState } from './store'
 
 export const playhead = {
@@ -53,6 +54,11 @@ function commit(next: PlayState): void {
 function frame(now: number): void {
   raf = 0
   if (!playhead.playing) return
+  // Under a frame-rate cap, frames that come too soon are skipped; the time still counts at the next one.
+  if (now - last < minFrameGapMs() - 1) {
+    raf = requestAnimationFrame(frame)
+    return
+  }
   const dt = Math.min(100, now - last)
   last = now
   commit(advance({ u: playhead.u, playing: true, speed: playhead.speed }, dt, track))
@@ -60,7 +66,7 @@ function frame(now: number): void {
 }
 
 export function play(): void {
-  if (playhead.length < 2) return
+  if (playhead.length < 2 || renderPolicy().suspended) return
   const from = playhead.u >= playhead.length - 1 ? 0 : playhead.u
   commit({ u: from, playing: true, speed: playhead.speed })
   if (!raf) {
@@ -130,6 +136,11 @@ export function configurePlayhead(steps: TraceStep[], order: number[], nextTrack
   setState({ pos, selected: order[pos] ?? null })
   notify()
 }
+
+// A hidden view does not keep playing: nobody can see it, and the frames would be wasted.
+useRenderPolicy.subscribe((policy, previous) => {
+  if (policy.suspended && !previous.suspended) pause()
+})
 
 export function resetPlayhead(): void {
   pause()
