@@ -216,7 +216,7 @@ function IslandShape({
       </g>
     )
   }
-  const counts = area.changed > 0 ? `${area.changed} changed` : area.edits > 0 ? `${area.edits} edits` : `${area.reads} reads`
+  const counts = area.changed > 0 ? `${area.changed} changed` : area.edits > 0 ? plural(area.edits, 'edit') : plural(area.reads, 'read')
   const label = `${area.label}: ${plural(area.changed, 'changed file')}, ${plural(area.edits, 'recorded edit')}, ${plural(area.reads, 'recorded read')}, ${plural(area.beats.length, 'beat')}${area.failures > 0 ? `, ${plural(area.failures, 'failure')}` : ''}`
   return (
     <g
