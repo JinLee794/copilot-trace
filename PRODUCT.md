@@ -1,0 +1,35 @@
+# TRACE product brief
+
+> Inferred from the approved implementation brief; this is a product direction, not a claim of completed user research.
+
+## Purpose
+
+TRACE helps people understand what happened during a GitHub Copilot session by making its recorded, observable activity navigable. It is an unofficial desktop companion for local session logs, not a model monitor or a source of hidden reasoning.
+
+## Primary job
+
+When reviewing a long session, a person needs to move quickly between prompts, replies, tool activity, skill invocations, user-input waits, errors, retries and file changes; inspect the records behind a timeline step; and compare the final repository changes without inventing causal links.
+
+## Intended user
+
+Developers and reviewers who want to inspect a Copilot session stored on their own computer, understand its sequence of observable actions, or connect recorded file activity with a read-only repository comparison.
+
+## Product principles
+
+1. **Evidence before inference.** Distinguish recorded facts from derived relationships and heuristics. Keep source references reachable.
+2. **Local-first and read-only.** Session logs and repositories remain unchanged. The application does not send local content to a service.
+3. **No hidden-thought reconstruction.** Show public messages and actions only. Never display reasoning fields or treat silence as evidence of thought.
+4. **Review the work, not an invented score.** Surface actual base/head and working-tree changes; do not make unsupported claims about attribution, risk or validation.
+5. **Make time and questions tangible.** Keep playback, seeking and recorded pauses synchronized across the scene, timeline and inspector.
+6. **Keep the demo honest.** First launch uses visibly fictional data; synthetic examples are not presented as imported user history.
+
+## Scope of this first version
+
+- Electron desktop shell with a fictional first-launch demo and read-only local `events.jsonl` discovery/open flows.
+- Searchable, filterable, replayable process view with a 2.5D paper diorama, flat-list alternative, event inspector and sanitized evidence.
+- Read-only Git base/head and working-tree comparison for a selected repository.
+- Import diagnostics and recorded/derived/heuristic provenance labels.
+
+## Not in scope
+
+Cloud ingestion, an LLM summary layer, execution of commands from a session, hidden chain-of-thought, write access to session logs or repositories, fabricated historical snapshots, and unsupported risk or coverage scores.

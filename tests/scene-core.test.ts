@@ -247,6 +247,13 @@ describe('playback', () => {
     expect(pause(playing()).playing).toBe(false)
   })
 
+  it('steps from the step the timeline shows, even when paused past halfway to the next one', () => {
+    const midFlight = { ...initialPlayState(), u: 2.7 }
+    expect(stepBy(midFlight, 1, 6).u).toBe(3)
+    expect(stepBy(midFlight, -1, 6).u).toBe(1)
+    expect(stepBy({ ...midFlight, u: 2.9999999 }, 1, 6).u).toBe(4)
+  })
+
   it('crosses many short dwells in one tick without skipping a stop', () => {
     const track = flat(50, [7], 40)
     const hit = advance(playing({ speed: 8 }), 5_000, track)

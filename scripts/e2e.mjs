@@ -1,0 +1,914 @@
+// End-to-end check of the built app. It launches the real Electron app (out/main/index.js) through Playwright's Electron
+// driver and uses it the way a person would: real clicks and key presses against the real window, nothing mocked.
+//
+//   npm run e2e                                      build, then run every check
+//   npm run e2e -- --screenshot docs/shot.png        also save a 1480x920 screenshot of the demo at its recorded question
+//   E2E_VERBOSE=1 npm run e2e                        also print what each step of the edge-case log showed
+//
+// Nothing here reads a real Copilot log. The checks use the committed synthetic fixture
+// (tests/fixtures/edge-cases.events.jsonl), a throw-away Git repository and a throw-away session folder, all in the OS temp
+// folder and removed at the end. The app is told where they are with three environment variables that only the main process
+// reads (TRACE_SESSION_ROOT, TRACE_E2E_FILE, TRACE_E2E_REPO); the renderer never receives a path from the outside.
+//
+// The exit code is 1 when any check fails.
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)))
+const argv = process.argv.slice(2)
+const shotFlag = argv.indexOf('--screenshot')
+const shotPath = shotFlag >= 0 ? (argv[shotFlag + 1] ? resolve(argv[shotFlag + 1]) : null) : null
+const verbose = process.env.E2E_VERBOSE === '1'
+
+if (shotFlag >= 0 && !shotPath) {
+  console.error('--screenshot needs a file path, for example: npm run e2e -- --screenshot docs/screenshot-demo.png')
+  process.exit(2)
+}
+if (!existsSync(join(root, 'out', 'main', 'index.js'))) {
+  console.error('The app is not built yet. Run "npm run e2e" (it builds first) or "npm run build".')
+  process.exit(2)
+}
+
+const nodeRequire = createRequire(join(root, 'package.json'))
+const { _electron: electron } = nodeRequire('playwright-core')
+const executablePath = nodeRequire('electron')
+
+/* ------------------------------------------------------------------ harness */
+
+class Failure extends Error {}
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
+const assert = (ok, message) => {
+  if (!ok) throw new Failure(message)
+}
+const equal = (actual, expected, what) => {
+  if (actual !== expected) throw new Failure(`${what}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`)
+}
+/** Several expectations at once, so one run shows everything that is wrong instead of only the first problem. */
+const expectAll = (items) => {
+  const bad = items.filter(([, ok]) => !ok).map(([what]) => what)
+  if (bad.length > 0) throw new Failure(bad.join('\n'))
+}
+
+async function until(read, ok, what, timeout = 8000) {
+  const end = Date.now() + timeout
+  let last
+  for (;;) {
+    try {
+      last = await read()
+      if (ok(last)) return last
+    } catch (error) {
+      last = `threw: ${error.message}`
+    }
+    if (Date.now() > end) throw new Failure(`Timed out waiting for ${what}. Last value: ${JSON.stringify(last)}`)
+    await sleep(60)
+  }
+}
+
+const outcomes = []
+async function check(name, fn) {
+  const started = Date.now()
+  try {
+    await fn()
+    outcomes.push({ name, ok: true })
+    console.log(`  ok    ${name} (${Date.now() - started} ms)`)
+  } catch (error) {
+    outcomes.push({ name, ok: false, message: error.message })
+    console.log(`  FAIL  ${name}\n${String(error.message).split('\n').map((line) => `          ${line}`).join('\n')}`)
+  }
+}
+
+/* ------------------------------------------------------------------ fixtures */
+
+const HERMETIC_GIT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' }
+
+function git(cwd, ...args) {
+  const result = spawnSync('git', ['-c', 'user.name=TRACE e2e', '-c', 'user.email=e2e@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, ...HERMETIC_GIT }
+  })
+  if (result.status !== 0) throw new Error(`git ${args[0]} failed: ${result.stderr || result.error}`)
+  return result.stdout
+}
+
+/** main + a feature branch that changes src/http.ts and adds src/retry.ts, plus uncommitted work that no recorded step names. */
+function makeRepo(dir) {
+  mkdirSync(join(dir, 'src'), { recursive: true })
+  git(dir, 'init', '-q', '-b', 'main')
+  writeFileSync(join(dir, 'src', 'http.ts'), 'export async function get(url: string): Promise<string> {\n  const res = await fetch(url)\n  return res.text()\n}\n')
+  writeFileSync(join(dir, 'src', 'util.ts'), 'export const noop = (): void => {}\n')
+  writeFileSync(join(dir, 'README.md'), '# Fixture app\n')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Base')
+  git(dir, 'checkout', '-q', '-b', 'feature/retry')
+  writeFileSync(
+    join(dir, 'src', 'retry.ts'),
+    'export async function retry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {\n  let last: unknown\n  for (let i = 0; i < attempts; i++) {\n    try {\n      return await fn()\n    } catch (error) {\n      last = error\n    }\n  }\n  throw last\n}\n'
+  )
+  writeFileSync(join(dir, 'src', 'http.ts'), "import { retry } from './retry'\n\nexport async function get(url: string): Promise<string> {\n  const res = await retry(() => fetch(url))\n  return res.text()\n}\n")
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Retry failed requests')
+  writeFileSync(join(dir, 'README.md'), '# Fixture app\n\nNot touched by any recorded step.\n')
+  writeFileSync(join(dir, 'notes.txt'), 'scratch\n')
+}
+
+const fingerprint = (path) => {
+  const stat = statSync(path)
+  return { path, sha256: createHash('sha256').update(readFileSync(path)).digest('hex'), size: stat.size, mtimeMs: stat.mtimeMs }
+}
+
+/* ------------------------------------------------------------------ the run */
+
+const work = mkdtempSync(join(tmpdir(), 'trace-e2e-'))
+const repoDir = join(work, 'repo')
+const sessionRoot = join(work, 'sessions')
+const SESSION_ID = '11111111-2222-4333-8444-555555555555'
+const sessionDir = join(sessionRoot, SESSION_ID)
+const fixture = join(root, 'tests', 'fixtures', 'edge-cases.events.jsonl')
+
+makeRepo(repoDir)
+mkdirSync(sessionDir, { recursive: true })
+copyFileSync(fixture, join(sessionDir, 'events.jsonl'))
+writeFileSync(
+  join(sessionDir, 'workspace.yaml'),
+  [
+    `id: ${SESSION_ID}`,
+    'name: Retry fixture',
+    `cwd: ${repoDir}`,
+    `git_root: ${repoDir}`,
+    'repository: example/fixture-app',
+    'branch: feature/retry',
+    'created_at: 2026-03-03T10:00:00.000Z',
+    'updated_at: 2026-03-03T10:02:28.000Z',
+    ''
+  ].join('\n')
+)
+
+const sourceFiles = [fixture, join(sessionDir, 'events.jsonl'), join(sessionDir, 'workspace.yaml')]
+const filesBefore = sourceFiles.map(fingerprint)
+const listingBefore = [readdirSync(dirname(fixture)).sort().join(','), readdirSync(sessionDir).sort().join(',')]
+const repoSnapshot = () => ({
+  head: git(repoDir, 'rev-parse', 'HEAD').trim(),
+  refs: git(repoDir, 'for-each-ref'),
+  status: git(repoDir, 'status', '--porcelain'),
+  indexLock: existsSync(join(repoDir, '.git', 'index.lock'))
+})
+const repoBefore = repoSnapshot()
+
+const launchEnv = { ...process.env, TRACE_SESSION_ROOT: sessionRoot, TRACE_E2E_FILE: fixture, TRACE_E2E_REPO: repoDir, ...HERMETIC_GIT }
+delete launchEnv.ELECTRON_RUN_AS_NODE
+
+let app
+let page
+const problems = []
+let expectBlocked = false
+const perfRows = []
+
+/* ---- page helpers */
+
+const slider = () =>
+  page.evaluate(() => {
+    const el = document.querySelector('.timeline[role="slider"]')
+    if (!el) return null
+    return { now: Number(el.getAttribute('aria-valuenow')), max: Number(el.getAttribute('aria-valuemax')), text: el.getAttribute('aria-valuetext') ?? '' }
+  })
+const perf = () => page.evaluate(() => (window.__trace?.perf ? { ...window.__trace.perf } : null))
+const asking = () => page.evaluate(() => document.querySelector('.transport-caption')?.hasAttribute('data-asking') ?? false)
+const tabNow = () => page.evaluate(() => document.querySelector('nav[aria-label="Views"] button[aria-current="page"]')?.textContent?.trim() ?? null)
+const dialogOpen = () => page.evaluate(() => Boolean(document.querySelector('dialog[open]')))
+const evidenceIsOpen = () => page.evaluate(() => document.querySelector('aside[aria-label="Selected event"] details.evidence')?.open ?? false)
+
+async function press(key) {
+  await page.evaluate(() => {
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active !== document.body) active.blur()
+  })
+  await page.keyboard.press(key)
+}
+
+/** The evidence section starts open and E toggles it, so only press when it is not already in the wanted state. */
+async function showEvidence(open) {
+  if ((await evidenceIsOpen()) !== open) await press('e')
+  await until(evidenceIsOpen, (now) => now === open, `the evidence to be ${open ? 'open' : 'closed'}`)
+}
+
+/** Waits until the scene has stopped drawing, which is how an idle, demand-driven renderer should behave. */
+async function settled(quietMs = 700, timeout = 9000) {
+  const end = Date.now() + timeout
+  let last = (await perf())?.frames ?? 0
+  let since = Date.now()
+  while (Date.now() < end) {
+    await sleep(100)
+    const now = (await perf())?.frames ?? 0
+    if (now !== last) {
+      last = now
+      since = Date.now()
+    } else if (Date.now() - since >= quietMs) return last
+  }
+  throw new Failure('The scene kept drawing frames and never went idle.')
+}
+
+async function sizeTo(width, height) {
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
+  await until(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), ([w, h]) => w === width && h === height, `the window to become ${width}x${height}`)
+  await settled()
+}
+
+const inspector = () =>
+  page.evaluate(() => {
+    const root = document.querySelector('aside[aria-label="Selected event"]')
+    if (!root) return null
+    const text = (selector) => root.querySelector(selector)?.textContent?.trim() ?? ''
+    return {
+      title: text('.insp-title'),
+      sub: text('.insp-sub'),
+      text: root.innerText,
+      pills: [...root.querySelectorAll('.pill')].map((e) => e.textContent.trim()),
+      facts: Object.fromEntries([...root.querySelectorAll('dl.facts dt')].map((dt) => [dt.textContent.trim(), dt.nextElementSibling?.textContent?.trim() ?? ''])),
+      flags: [...root.querySelectorAll('ul.flags li.flag')].map((f) => ({ prov: f.querySelector('.prov')?.textContent?.trim() ?? '', label: f.querySelector('.flag-label')?.textContent?.trim() ?? '', text: f.textContent.trim() })),
+      question: root.querySelector('section[aria-label="Recorded question"]')?.textContent?.trim() ?? null,
+      chosen: [...root.querySelectorAll('.option.chosen')].map((e) => e.textContent.trim()),
+      evidenceOpen: root.querySelector('details.evidence')?.open ?? false,
+      evidenceSummary: root.querySelector('details.evidence summary')?.textContent?.trim() ?? '',
+      evidence: [...root.querySelectorAll('.ev-record')].map((r) => ({
+        where: r.querySelector('.ev-where')?.textContent?.trim() ?? '',
+        type: r.querySelector('.ev-type')?.textContent?.trim() ?? '',
+        note: r.querySelector('.ev-note')?.textContent?.trim() ?? '',
+        json: r.querySelector('pre.ev-json')?.textContent ?? ''
+      }))
+    }
+  })
+
+const chip = (name) => page.locator('[role="toolbar"][aria-label="Filters"] .chip', { hasText: name })
+const toggle = (name) => page.locator('[role="toolbar"][aria-label="Filters"] .filter-toggle', { hasText: name })
+const tabButton = (name) => page.locator('nav[aria-label="Views"] button', { hasText: name })
+const cameraButton = (name) => page.locator('[role="group"][aria-label="Camera"] button', { hasText: name })
+const centreButton = (name) => page.locator('[role="group"][aria-label="Centre view"] button', { hasText: name })
+const stageData = (key) => page.$eval('section.stage', (el, k) => el.dataset[k], key)
+
+/** Brings the demo back to a known state: Process tab, scene view, default filters, overview camera, replay at the start. */
+async function resetDemoView() {
+  if (await dialogOpen()) await page.keyboard.press('Escape')
+  if (await page.$('button[aria-label="Pause"]')) await page.click('button[aria-label="Pause"]')
+  if ((await tabNow()) !== 'Process') await tabButton('Process').click()
+  if ((await stageData('view')) !== 'scene') await centreButton('Scene').click()
+  if (await page.$('.link-button:has-text("Clear filters")')) await page.click('.link-button:has-text("Clear filters")')
+  if ((await page.$eval('#trace-search', (el) => el.value)) !== '') await page.fill('#trace-search', '')
+  await press('1')
+  await press('Home')
+  await until(slider, (s) => s?.now === 1 && s.max === 27, 'the demo to be back at its first step')
+}
+
+async function toQuestion() {
+  await press('Home')
+  for (let i = 0; i < 14 && !(await asking()); i++) {
+    await press('k')
+    await sleep(90)
+  }
+  assert(await asking(), 'The Next stop key never reached a recorded question.')
+  await settled()
+}
+
+async function sample(label, ms = 2000) {
+  const a = await perf()
+  const t0 = Date.now()
+  await sleep(ms)
+  const b = await perf()
+  const seconds = (Date.now() - t0) / 1000
+  perfRows.push({ label, fps: ((b.frames - a.frames) / seconds).toFixed(1), intervalMs: Number(b.intervalMs).toFixed(1), drawCalls: b.drawCalls, triangles: b.triangles, cards: b.cards, driverMs: Number(b.driverMs).toFixed(2) })
+  return b
+}
+
+const demoCheck = (name, fn) =>
+  check(name, async () => {
+    await resetDemoView()
+    await fn()
+  })
+
+/* ------------------------------------------------------------------ main */
+
+async function run() {
+  app = await electron.launch({ executablePath, args: [root], cwd: root, env: launchEnv })
+  page = await app.firstWindow()
+  page.setDefaultTimeout(12000)
+  page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`))
+  page.on('console', (message) => {
+    if (message.type() === 'error' && !expectBlocked) problems.push(`console.error: ${message.text()}`)
+  })
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width: 1480, height: 920 })
+  await page.waitForLoadState('domcontentloaded')
+  await page.waitForSelector('.app')
+  await page.waitForSelector('.stage canvas')
+  await until(perf, (p) => p && p.frames > 0 && p.cards > 0, 'the first frames of the scene', 15000)
+  await settled()
+
+  console.log('\nFictional demo (first launch)')
+
+  await check('first launch opens the fictional demo and says so everywhere it matters', async () => {
+    const text = await page.evaluate(() => document.body.innerText)
+    expectAll([
+      ['the top bar does not carry a "Fictional demo" tag', await page.$('.tag-demo') !== null],
+      ['the status bar does not say the data is synthetic', /synthetic data, nothing read from this computer/i.test(text)],
+      ['the filter bar does not say "27 of 34 steps"', /27 of 34 steps/.test(text)]
+    ])
+    equal((await slider()).max, 27, 'steps on the timeline')
+  })
+
+  await check('the scene is a real WebGL canvas, and an idle scene draws nothing', async () => {
+    const p = await perf()
+    expectAll([
+      [`scene not drawing: ${JSON.stringify(p)}`, p.frames > 0 && p.drawCalls > 0 && p.cards > 0],
+      [`implausible draw calls ${p.drawCalls} / triangles ${p.triangles}`, p.drawCalls < 150 && p.triangles < 80000]
+    ])
+    const box = await page.$eval('.stage canvas', (c) => {
+      const r = c.getBoundingClientRect()
+      return { w: r.width, h: r.height }
+    })
+    assert(box.w > 400 && box.h > 250, `The canvas is too small: ${JSON.stringify(box)}`)
+    const before = (await perf()).frames
+    await sample('overview, idle', 1500)
+    equal((await perf()).frames, before, 'frames drawn while nothing moved')
+  })
+
+  await demoCheck('transport: play, pause, step, jump and scrub', async () => {
+    await page.selectOption('select[aria-label="Playback speed"]', '8')
+    await page.click('button[aria-label="Play"]')
+    await until(slider, (s) => s.now > 1, 'playback to advance')
+    await page.click('button[aria-label="Pause"]')
+    await page.waitForSelector('button[aria-label="Play"]')
+    const held = (await slider()).now
+    await sleep(700)
+    equal((await slider()).now, held, 'position after pausing')
+    await press('ArrowRight')
+    equal((await slider()).now, held + 1, 'position after stepping forward')
+    await press('ArrowLeft')
+    equal((await slider()).now, held, 'position after stepping back')
+    await press('Shift+ArrowRight')
+    equal((await slider()).now, held + 5, 'position after Shift+Right')
+    await press('End')
+    const last = await slider()
+    equal(last.now, last.max, 'position after End')
+    await press('Home')
+    equal((await slider()).now, 1, 'position after Home')
+    const box = await page.locator('.timeline[role="slider"]').boundingBox()
+    await page.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2)
+    const middle = await until(slider, (s) => s.now > 5 && s.now < s.max - 5, 'a click on the timeline to scrub to the middle')
+    await page.focus('.timeline[role="slider"]')
+    await page.keyboard.press('ArrowRight')
+    equal((await slider()).now, middle.now + 1, 'the focused timeline owns the arrow keys')
+    await page.keyboard.press('Home')
+    equal((await slider()).now, 1, 'the focused timeline owns Home')
+    await page.click('button[aria-label="Next stop"]')
+    assert((await slider()).now > 1, 'Next stop did not move')
+    await page.click('button[aria-label="Previous stop"]')
+    equal((await slider()).now, 1, 'Previous stop should return to the start')
+  })
+
+  await demoCheck('speed: the select and the [ and ] keys agree', async () => {
+    const speed = () => page.$eval('select[aria-label="Playback speed"]', (s) => s.value)
+    await page.selectOption('select[aria-label="Playback speed"]', '1')
+    equal(await speed(), '1', 'speed after choosing 1x')
+    await press(']')
+    equal(await speed(), '2', 'speed after ]')
+    await press(']')
+    equal(await speed(), '4', 'speed after ] again')
+    await press('[')
+    equal(await speed(), '2', 'speed after [')
+  })
+
+  await demoCheck('playing from the start stops by itself at the recorded question', async () => {
+    await page.selectOption('select[aria-label="Playback speed"]', '8')
+    await page.click('button[aria-label="Play"]')
+    await until(asking, (v) => v === true, 'playback to pause at the recorded question', 30000)
+    await page.waitForSelector('button[aria-label="Play"]')
+    const ins = await until(inspector, (i) => i?.question, 'the inspector to show the recorded question')
+    expectAll([
+      ['the question text is missing', /\?/.test(ins.question)],
+      ['no recorded answer is marked', /Recorded answer/.test(ins.question) && ins.chosen.length > 0],
+      ['the replay-only banner is missing', /Replay only/.test(ins.question)],
+      ['the "Paused" pill is missing', ins.pills.some((p) => /Paused/i.test(p))],
+      ['the wait is not stated', /Waited for the user/.test(JSON.stringify(ins.facts))]
+    ])
+  })
+
+  await demoCheck('camera: overview, follow and inspect by button and by key, with the follow switch in step', async () => {
+    const mode = () => stageData('mode')
+    const zoomed = async () => {
+      await settled()
+      return (await perf()).zoom
+    }
+    await press('Home')
+    await press('1')
+    equal(await mode(), 'overview', 'mode after 1')
+    const overview = await zoomed()
+    await press('2')
+    equal(await mode(), 'follow', 'mode after 2')
+    const follow = await zoomed()
+    assert(follow > overview * 1.3, `Follow should sit closer than Overview (zoom ${overview} vs ${follow})`)
+    equal(await page.getAttribute('button[role="switch"]', 'aria-checked'), 'true', 'follow switch while following')
+    await press('3')
+    equal(await mode(), 'inspect', 'mode after 3')
+    await cameraButton('Overview').click()
+    equal(await mode(), 'overview', 'mode after clicking Overview')
+    await cameraButton('Follow').click()
+    equal(await mode(), 'follow', 'mode after clicking Follow')
+    await press('f')
+    equal(await mode(), 'overview', 'F should leave follow')
+    equal(await page.getAttribute('button[role="switch"]', 'aria-checked'), 'false', 'follow switch after F')
+    await page.click('button[role="switch"]')
+    equal(await mode(), 'follow', 'mode after the Follow Copilot switch')
+    // Inspect leaves the camera where it is, so jumping to the end puts the head off screen and "Find Copilot" brings it back.
+    await press('Home')
+    await press('3')
+    await press('End')
+    await until(() => stageData('headOff'), (v) => v === 'true', 'the head to leave the view after jumping to the end in inspect mode')
+    await page.click('.find-copilot')
+    equal(await mode(), 'follow', 'mode after Find Copilot')
+    await until(() => stageData('headOff'), (v) => v === 'false', 'the head to be back in view')
+    await press('1')
+    await settled()
+    const box = await page.locator('section.stage').boundingBox()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    // A plain wheel travels along the time axis and hands the camera to the user (inspect).
+    const startX = (await perf()).cameraX
+    await page.mouse.wheel(0, 600)
+    await until(mode, (m) => m === 'inspect', 'a wheel turn to switch to inspect')
+    await settled()
+    assert(Math.abs((await perf()).cameraX - startX) > 0.5, `the camera did not travel along the time axis (x ${startX} to ${(await perf()).cameraX})`)
+    // Control + wheel is how a trackpad pinch arrives, and it zooms.
+    const before = (await perf()).zoom
+    await page.keyboard.down('Control')
+    await page.mouse.wheel(0, -300)
+    await page.keyboard.up('Control')
+    await settled()
+    assert((await perf()).zoom > before, `zoom did not grow after Control + wheel (${before} to ${(await perf()).zoom})`)
+    await press('1')
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 90, y + 12, { steps: 6 })
+    await page.mouse.up()
+    equal(await mode(), 'inspect', 'mode after dragging the scene')
+  })
+
+  await demoCheck('clicking a card in the scene selects its step', async () => {
+    await settled()
+    const target = 3
+    const point = await page.evaluate((index) => window.__trace.screenOf(index), target)
+    assert(point, `The card for step ${target + 1} is not on screen in the overview.`)
+    const top = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, point)
+    equal(top, 'CANVAS', 'what sits on top of the card')
+    await page.mouse.click(point.x, point.y)
+    await until(slider, (s) => s.now === target + 1, 'the click to select that card')
+  })
+
+  await demoCheck('filters: kind chips, failed only, file types, clear', async () => {
+    const base = (await slider()).max
+    const reads = chip('Reads')
+    const readCount = Number((await reads.locator('.count').textContent()).replace(/\D/g, ''))
+    assert(readCount > 0, 'The Reads chip has nothing to count.')
+    await reads.click()
+    await until(slider, (s) => s.max === base - readCount, `hiding ${readCount} reads to leave ${base - readCount} steps`)
+    equal(await reads.getAttribute('aria-pressed'), 'false', 'the Reads chip after hiding reads')
+    await reads.click()
+    await until(slider, (s) => s.max === base, 'showing reads again')
+
+    await toggle('Failed only').click()
+    const failed = await until(slider, (s) => s.max >= 1 && s.max < base, 'failed-only to narrow the steps')
+    const ins = await until(inspector, (i) => i?.pills.some((p) => /Failed/.test(p)), 'the selected step to be a failed one')
+    assert(failed.max <= 6, `Failed only should leave a handful of steps, not ${failed.max}`)
+    assert(ins.title !== '', 'the inspector is empty')
+    await toggle('Failed only').click()
+    await until(slider, (s) => s.max === base, 'failed-only to switch off')
+
+    await page.locator('[role="toolbar"][aria-label="Filters"] .filter-toggle[aria-haspopup]', { hasText: 'File types' }).click()
+    const options = page.locator('.ext-option')
+    assert((await options.count()) >= 2, 'The file types menu lists fewer than two types.')
+    await options.last().click()
+    await until(slider, (s) => s.max < base, 'a file type to narrow the steps')
+    await page.keyboard.press('Escape')
+    await page.click('.link-button:has-text("Clear filters")')
+    await until(slider, (s) => s.max === base, 'Clear filters to restore every step')
+  })
+
+  await demoCheck('search narrows the steps and Escape puts them back', async () => {
+    const base = (await slider()).max
+    await press('/')
+    equal(await page.evaluate(() => document.activeElement?.id), 'trace-search', 'focus after pressing /')
+    await page.keyboard.type('refresh')
+    const hits = await until(slider, (s) => s.max < base, 'the search to filter the steps')
+    assert(hits.max >= 1, 'A search for "refresh" found nothing in the demo.')
+    await page.keyboard.press('Escape')
+    await until(slider, (s) => s.max === base, 'Escape to clear the search')
+    equal(await page.$eval('#trace-search', (el) => el.value), '', 'the search box after Escape')
+  })
+
+  await demoCheck('raw evidence is open by default, says where each record lives, and E toggles it', async () => {
+    await toQuestion()
+    const ins = await until(inspector, (i) => i?.evidenceOpen && i.evidence.length >= 1, 'the raw evidence to load')
+    expectAll([
+      [`no line number in "${ins.evidence[0].where}"`, /line \d+/i.test(ins.evidence[0].where)],
+      ['the record type is missing', ins.evidence[0].type !== ''],
+      ['the raw record is empty', ins.evidence[0].json.length > 10],
+      [`the summary "${ins.evidenceSummary}" does not match the ${ins.evidence.length} records shown`, Number(ins.evidenceSummary.replace(/\D/g, '')) === ins.evidence.length]
+    ])
+    await showEvidence(false)
+    await showEvidence(true)
+  })
+
+  await demoCheck('the flat list is a full alternative to the scene', async () => {
+    const before = (await slider()).now
+    await centreButton('List').click()
+    equal(await until(() => stageData('view'), (v) => v === 'list', 'the list view'), 'list', 'centre view')
+    equal(await page.$$eval('section.stage canvas', (c) => c.length), 0, 'canvases in the list view')
+    const rows = page.locator('.stage-list [role="option"]')
+    assert((await rows.count()) > 5, 'The flat list shows fewer than six steps.')
+    equal((await slider()).now, before, 'position after switching to the list')
+    await rows.nth(4).click()
+    await until(slider, (s) => s.now !== before, 'a click on a list row to select that step')
+    await centreButton('Scene').click()
+    await page.waitForSelector('section.stage canvas')
+    await until(perf, (p) => p && p.frames > 0 && p.cards > 0, 'the scene to draw again')
+  })
+
+  await demoCheck('display settings: reduced motion, render statistics and the help sheet', async () => {
+    const resolved = () => page.evaluate(() => document.documentElement.dataset.motion ?? null)
+    await page.click('button[aria-label="Display settings"]')
+    await page.click('[role="group"][aria-label="Motion"] button:text-is("Reduced")')
+    equal(await resolved(), 'reduce', 'motion setting after Reduced')
+    // The setting itself redraws the scene once, so count from the frame count after it has gone quiet.
+    await until(perf, (p) => p && p.frames > 0, 'the scene to be drawn')
+    await settled()
+    const frames = (await perf()).frames
+    const here = (await slider()).now
+    await press('ArrowRight')
+    equal((await slider()).now, here + 1, 'the replay should still step with reduced motion on')
+    await until(perf, (p) => p.frames > frames, 'the scene to draw the new step with reduced motion on')
+    await page.click('[role="group"][aria-label="Motion"] button:text-is("Full")')
+    equal(await resolved(), 'full', 'motion setting after Full')
+    await page.click('[role="group"][aria-label="Motion"] button:text-is("System")')
+    const system = await page.evaluate(() => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduce' : 'full'))
+    equal(await resolved(), system, 'motion setting after System (it follows the operating system)')
+    await page.click('[role="group"][aria-label="Render statistics"] button:text-is("Shown")')
+    await page.waitForSelector('dl.hud[aria-label="Render statistics"]')
+    await page.click('[role="group"][aria-label="Render statistics"] button:text-is("Hidden")')
+    await page.keyboard.press('Escape')
+    await press('?')
+    await page.waitForSelector('dialog[open]')
+    assert(/Shortcuts and definitions/.test(await page.textContent('dialog[open] h2')), 'The help sheet did not open on ?.')
+    await page.keyboard.press('Escape')
+    await until(dialogOpen, (open) => !open, 'Escape to close the help sheet')
+  })
+
+  await demoCheck('the import report is honest about the demo', async () => {
+    await page.click('.statusbar-report')
+    await page.waitForSelector('dialog[open]')
+    const text = await page.textContent('dialog[open]')
+    expectAll([
+      ['the report does not say nothing was read from this computer', /Nothing was read from this computer/.test(text)],
+      ['the withheld-reasoning section is missing', /Withheld on purpose/.test(text)]
+    ])
+    await page.keyboard.press('Escape')
+  })
+
+  await demoCheck('Final changes works in the demo and labels its heuristics as heuristics', async () => {
+    await tabButton('Final changes').click()
+    await page.waitForSelector('.cf-row')
+    const rows = await page.$$eval('.cf-row', (r) => r.map((x) => x.getAttribute('aria-label')))
+    equal(rows.length, 6, 'changed files')
+    const meta = await page.$eval('section[aria-label="Changed files"] .panel-meta', (e) => e.textContent)
+    assert(/6 files/.test(meta) && /\+50/.test(meta) && /−3/.test(meta), `unexpected totals: ${meta}`)
+    await page.click('.cf-row[aria-label*="config/session.json"]')
+    const callout = await until(() => page.$eval('.callout-amber', (e) => e.textContent).catch(() => null), (t) => t, 'the no-later-validation callout')
+    expectAll([
+      ['the callout does not say what is missing', /No later validation recorded/.test(callout)],
+      ['the callout does not call itself a heuristic', /Heuristic/.test(callout)]
+    ])
+    await page.click('.segmented[aria-label="Show"] button:text-is("Base")')
+    await page.waitForSelector('[aria-label="File text on the base side"], .review-view .diff-note')
+    await page.click('.segmented[aria-label="Show"] button:text-is("Head")')
+    await page.waitForSelector('[aria-label="File text on the head side"]')
+    await page.click('.segmented[aria-label="Show"] button:text-is("Changes")')
+    await page.waitForSelector('[aria-label="Changes to config/session.json"]')
+    await page.click('button:has-text("Open last recorded edit")')
+    equal(await until(tabNow, (t) => t === 'Process', 'the Process tab'), 'Process', 'tab after Open last recorded edit')
+    const ins = await until(inspector, (i) => /session\.json/.test(`${i?.title} ${i?.sub} ${i?.text}`), 'the edit of session.json to be selected')
+    assert(ins.title !== '', 'the inspector is empty')
+  })
+
+  if (shotPath) {
+    await check(`screenshot of the demo at its recorded question -> ${shotPath}`, async () => {
+      await resetDemoView()
+      await toQuestion()
+      await sleep(400)
+      const text = await page.evaluate(() => document.body.innerText)
+      assert(!text.includes(work) && !text.includes(homedir()), 'A local path is visible in the window, so it must not be committed.')
+      mkdirSync(dirname(shotPath), { recursive: true })
+      await page.screenshot({ path: shotPath, scale: 'css' })
+    })
+  }
+
+  await demoCheck('rendering measurements while playing (informational)', async () => {
+    await page.selectOption('select[aria-label="Playback speed"]', '1')
+    await page.click('button[aria-label="Play"]')
+    await sleep(500)
+    await sample('overview, playing at 1x', 2200)
+    await page.click('button[aria-label="Pause"]')
+    await press('2')
+    await settled()
+    await page.click('button[aria-label="Play"]')
+    await sleep(500)
+    await sample('follow, playing at 1x', 2200)
+    await page.click('button[aria-label="Pause"]')
+    await press('1')
+    const rows = perfRows.filter((r) => /playing/.test(r.label))
+    for (const row of rows) assert(Number(row.drawCalls) < 150 && Number(row.triangles) < 80000, `${row.label}: implausible ${row.drawCalls} draw calls / ${row.triangles} triangles`)
+  })
+
+  console.log('\nLayout and hardening')
+
+  for (const [width, height] of [[1100, 700], [960, 620], [1480, 920]]) {
+    await demoCheck(`layout holds at ${width}x${height}: no page scroll, every region on screen`, async () => {
+      await sizeTo(width, height)
+      const l = await page.evaluate(() => {
+        const rect = (selector) => {
+          const el = document.querySelector(selector)
+          if (!el) return null
+          const r = el.getBoundingClientRect()
+          return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }
+        }
+        return {
+          iw: window.innerWidth,
+          ih: window.innerHeight,
+          sw: document.documentElement.scrollWidth,
+          sh: document.documentElement.scrollHeight,
+          regions: {
+            'top bar': rect('header.topbar'),
+            'left panel': rect('[role="tablist"][aria-label="Left panel"]'),
+            stage: rect('section.stage'),
+            inspector: rect('aside[aria-label="Selected event"]'),
+            timeline: rect('section.transport')
+          }
+        }
+      })
+      const items = [
+        [`the page scrolls sideways (${l.sw} > ${l.iw})`, l.sw <= l.iw],
+        [`the page scrolls vertically (${l.sh} > ${l.ih})`, l.sh <= l.ih]
+      ]
+      for (const [name, r] of Object.entries(l.regions)) {
+        items.push([`the ${name} is missing`, r !== null])
+        if (r) {
+          items.push([`the ${name} is not fully on screen (${JSON.stringify(r)})`, r.x >= -1 && r.y >= -1 && r.r <= l.iw + 1 && r.b <= l.ih + 1])
+          items.push([`the ${name} is too small (${Math.round(r.w)}x${Math.round(r.h)})`, r.w > 60 && r.h > 30])
+        }
+      }
+      if (l.regions.stage) items.push([`the scene is only ${Math.round(l.regions.stage.h)} px tall`, l.regions.stage.h >= 200])
+      expectAll(items)
+    })
+  }
+
+  console.log('\nA real log, through the native importer (synthetic fixture)')
+
+  await check('discovery lists a session from the session folder and opens it', async () => {
+    await page.click('.session-button')
+    await page.waitForSelector('dialog[open] .session-row')
+    const rows = await page.$$eval('.session-row', (r) => r.map((x) => x.textContent))
+    equal(rows.length, 1, 'sessions listed')
+    assert(/Retry fixture/.test(rows[0]), `The session row reads "${rows[0]}".`)
+    await page.click('.session-row')
+    await until(dialogOpen, (open) => !open, 'the dialog to close')
+    await until(() => page.$('.tag-demo').then(Boolean), (demo) => !demo, 'the demo marking to go away')
+    const report = await until(
+      () => page.$eval('.statusbar-report', (e) => ({ text: e.textContent.trim(), tone: e.getAttribute('data-tone') })),
+      (r) => /24 records/.test(r.text),
+      'the status bar to report the import'
+    )
+    expectAll([
+      [`status bar reads "${report.text}"`, /1 malformed/.test(report.text) && /3 notes?/.test(report.text)],
+      [`status bar tone is ${report.tone}`, report.tone === 'warn']
+    ])
+  })
+
+  await check('the import report names the malformed line, the unknown event type and the withheld reasoning', async () => {
+    await page.click('.statusbar-report')
+    await page.waitForSelector('dialog[open]')
+    const text = await page.textContent('dialog[open]')
+    await page.keyboard.press('Escape')
+    expectAll([
+      ['the malformed line is not named', /line 12/.test(text)],
+      ['the unknown event type is not listed', /future\.widget_rendered/.test(text)],
+      ['the unfinished tool is not mentioned', /tool calls? has no recorded result/i.test(text)],
+      ['the withheld reasoning is not counted', /1 record carried model reasoning fields/.test(text)],
+      ['the report says the file was read in place', /read-only/.test(text)]
+    ])
+  })
+
+  await check('every step is readable, labelled as recorded, derived or heuristic, and never shows withheld reasoning', async () => {
+    await chip('Replies').click()
+    await until(slider, (s) => s.max === 12, 'twelve steps once replies are shown')
+    await press('Home')
+    await showEvidence(true)
+    const seen = []
+    const leaks = []
+    for (let i = 1; i <= 12; i++) {
+      await until(slider, (s) => s.now === i, `position ${i}`)
+      const wanted = Number((await page.$eval('details.evidence summary', (e) => e.textContent).catch(() => '0')).replace(/\D/g, '')) || 0
+      const ins = await until(inspector, (v) => v && v.evidenceOpen && v.evidence.length === wanted && v.title !== '', `the inspector for step ${i}`)
+      // The values must never reach the page. The key names may: the evidence view shows that a record had reasoning
+      // fields and replaces what they held with a marker.
+      const leaked = await page.evaluate(() => /SENTINEL/.test(document.documentElement.outerHTML + document.body.innerText))
+      if (leaked) leaks.push(i)
+      seen.push({ i, ...ins })
+      if (verbose) console.log(`        ${i}. ${ins.title} | ${ins.sub} | ${ins.pills.join(',')} | ${ins.flags.map((f) => `${f.prov}:${f.label}`).join(' ; ')} | evidence ${ins.evidence.length}`)
+      if (i < 12) await press('ArrowRight')
+    }
+    const flag = (step, re, prov) => step.flags.some((f) => re.test(f.label) && (prov ? f.prov === prov : true))
+    const [start, , reply, , failedEdit, retryEdit, command, quiet, skill, question, unfinished] = seen
+    expectAll([
+      [`withheld reasoning reached the page on step(s) ${leaks.join(', ')}`, leaks.length === 0],
+      ['the first step is not the session start', /start/i.test(`${start.title} ${start.sub}`)],
+      ['the reply step does not say that reasoning was withheld', reply.evidence.some((e) => /model reasoning fields? withheld/i.test(e.note))],
+      ['the raw record of the reply does not show the withheld marker where the reasoning fields were', reply.evidence.some((e) => e.json.includes('[withheld: model reasoning is never displayed]'))],
+      ['the failed edit is not marked Failed', failedEdit.pills.some((p) => /Failed/.test(p))],
+      ['the failed edit does not say a similar call follows (heuristic)', flag(failedEdit, /similar call follows/i, 'Heuristic')],
+      ['the second edit does not say it looks like a retry (heuristic)', flag(retryEdit, /retry of an earlier failed call/i, 'Heuristic')],
+      ['the command does not show its exit code as recorded', flag(command, /Exited with code 1/, 'Recorded')],
+      ['the command is not marked as looking like a test (heuristic)', flag(command, /test, build or lint/i, 'Heuristic')],
+      ['the quiet interval is not marked as a heuristic', flag(quiet, /Long interval with no records/i, 'Heuristic')],
+      ['the quiet interval does not say it is not evidence of hidden thought', /not evidence of hidden thought/i.test(quiet.text)],
+      [`the skill step does not name the skill (${JSON.stringify(skill.facts)})`, /fixture-skill/.test(JSON.stringify(skill.facts) + skill.title + skill.sub)],
+      ['the question is missing', /Retry three times or five\?/.test(question.question ?? '')],
+      ['the recorded answer is missing', question.chosen.some((c) => /Three/i.test(c))],
+      ['the unfinished create does not say it was still running at the abort (derived)', flag(unfinished, /Still running when an abort was recorded/i, 'Derived')],
+      ['the evidence of some step has no line number', seen.every((s) => s.evidence.every((e) => /line \d+/i.test(e.where)))]
+    ])
+  })
+
+  await check('Final changes finds the repository the session recorded and marks the files a step names', async () => {
+    await tabButton('Final changes').click()
+    await page.waitForSelector('.cf-row')
+    const rows = await page.$$eval('.cf-row', (r) => r.map((x) => ({ label: x.getAttribute('aria-label'), recorded: x.querySelector('.cf-recorded') !== null })))
+    equal(rows.length, 2, `changed files: ${JSON.stringify(rows)}`)
+    expectAll([
+      [`src/http.ts is not listed as modified: ${JSON.stringify(rows)}`, rows.some((r) => /^Modified: src\/http\.ts/.test(r.label))],
+      [`src/retry.ts is not listed as added: ${JSON.stringify(rows)}`, rows.some((r) => /^Added: src\/retry\.ts/.test(r.label))],
+      ['a changed file that a step names is not marked as recorded', rows.every((r) => r.recorded)]
+    ])
+    await page.click('.cf-row[aria-label*="src/retry.ts"]')
+    const text = await until(() => page.$eval('section[aria-label="File review"]', (e) => e.innerText), (t) => /export async function retry/.test(t), 'the diff of src/retry.ts')
+    assert(/Linked evidence/.test(text), 'The linked evidence section is missing.')
+    await page.click('.segmented[aria-label="Show"] button:text-is("Base")')
+    await until(() => page.$eval('section[aria-label="File review"]', (e) => e.innerText), (t) => /does not exist on the base side/.test(t), 'the base side of an added file to say so')
+    await page.click('.segmented[aria-label="Show"] button:text-is("Head")')
+    await until(() => page.$eval('section[aria-label="File review"]', (e) => e.innerText), (t) => /export async function retry/.test(t), 'the head side of src/retry.ts')
+  })
+
+  await check('the working-tree comparison adds uncommitted files that no step names, without inventing attribution', async () => {
+    await page.selectOption('label.range-field:has-text("Compare") select', { label: 'Working tree (uncommitted)' })
+    await until(() => page.$$eval('.cf-row', (r) => r.length), (n) => n === 4, 'four files with the working tree included')
+    const rows = await page.$$eval('.cf-row', (r) => r.map((x) => ({ label: x.getAttribute('aria-label'), recorded: x.querySelector('.cf-recorded') !== null })))
+    const by = (name) => rows.find((r) => r.label.includes(name))
+    expectAll([
+      [`README.md should be unrecorded: ${JSON.stringify(by('README.md'))}`, by('README.md') && !by('README.md').recorded],
+      [`notes.txt should be untracked and unrecorded: ${JSON.stringify(by('notes.txt'))}`, by('notes.txt') && /^New, not tracked yet/.test(by('notes.txt').label) && !by('notes.txt').recorded],
+      ['src/http.ts lost its recorded mark', by('src/http.ts')?.recorded === true]
+    ])
+    assert(/Includes uncommitted and untracked files/.test(await page.textContent('section[aria-label="Changed files"]')), 'The working-tree note is missing.')
+    await page.selectOption('label.range-field:has-text("Compare") select', { label: 'feature/retry' })
+    await until(() => page.$$eval('.cf-row', (r) => r.length), (n) => n === 2, 'two files again on the branch')
+  })
+
+  await check('Process and Final changes link both ways', async () => {
+    await tabButton('Process').click()
+    await press('Home')
+    for (let i = 0; i < 5; i++) await press('ArrowRight')
+    await until(inspector, (i) => i?.flags.some((f) => /retry of an earlier failed call/i.test(f.label)), 'the second edit of src/http.ts')
+    await page.click('button:has-text("Open in Final changes")')
+    equal(await until(tabNow, (t) => t === 'Final changes', 'the Final changes tab'), 'Final changes', 'tab after Open in Final changes')
+    await until(() => page.$eval('.cf-row[aria-selected="true"]', (e) => e.getAttribute('aria-label')), (l) => /src\/http\.ts/.test(l), 'src/http.ts to be selected')
+    const text = await until(() => page.$eval('section[aria-label="File review"]', (e) => e.innerText), (t) => /later command that looks like validation/i.test(t), 'the note about a later command')
+    assert(/Heuristic|looks like/i.test(text), 'The later-command note does not call itself a guess.')
+    await page.click('button:has-text("Show that command")')
+    await until(tabNow, (t) => t === 'Process', 'Show that command to return to the Process tab')
+    const ins = await until(inspector, (i) => /npm test/.test(`${i?.title} ${i?.sub} ${i?.text}`), 'the npm test step to be selected')
+    assert(ins.pills.length > 0 || ins.flags.length > 0, 'The command step shows no outcome.')
+    await tabButton('Final changes').click()
+    await page.click('.cf-row[aria-label*="src/http.ts"]')
+    await page.click('button:has-text("Open last recorded edit")')
+    await until(tabNow, (t) => t === 'Process', 'Open last recorded edit to return to the Process tab')
+  })
+
+  await check('opening a file by path works, and a repository that is gone can be chosen by hand', async () => {
+    await page.click('.session-button')
+    await page.waitForSelector('dialog[open]')
+    await page.click('button:has-text("Open an events.jsonl file")')
+    await until(dialogOpen, (open) => !open, 'the dialog to close')
+    // Both logs record the same working folder, so the session name cannot tell them apart; the source label can.
+    await until(() => page.$eval('.statusbar-source', (e) => e.textContent), (t) => /edge-cases\.events\.jsonl/.test(t), 'the chosen file to replace the session', 15000)
+    await until(() => page.$eval('.statusbar-report', (e) => e.textContent), (t) => /24 records/.test(t), 'the report for the opened file')
+    await tabButton('Final changes').click()
+    await page.waitForSelector('text=No repository to compare')
+    await page.click('button:has-text("Choose repository")')
+    await until(() => page.$$eval('.cf-row', (r) => r.length), (n) => n === 2, 'the two changed files of the chosen repository')
+    const rows = await page.$$eval('.cf-row', (r) => r.map((x) => x.querySelector('.cf-recorded') !== null))
+    assert(rows.every(Boolean), 'Files named by recorded steps are not marked after choosing the repository by hand.')
+    await tabButton('Process').click()
+  })
+
+  await check('the source log, the session folder and the repository were only read', async () => {
+    const after = sourceFiles.map(fingerprint)
+    equal(JSON.stringify(after), JSON.stringify(filesBefore), 'fingerprints of the log files')
+    equal(readdirSync(dirname(fixture)).sort().join(','), listingBefore[0], 'files next to the fixture')
+    equal(readdirSync(sessionDir).sort().join(','), listingBefore[1], 'files in the session folder')
+    const repoAfter = repoSnapshot()
+    equal(JSON.stringify(repoAfter), JSON.stringify(repoBefore), 'repository HEAD, refs, status and lock file')
+  })
+
+  console.log('\nSecurity boundary of the renderer')
+
+  // Last on purpose. The app cancels the navigation below, but Playwright then waits for a navigation that never
+  // commits and would stall every later click, so nothing after this check talks to the page except in-page calls.
+  await check('the renderer has no Node, no network, no navigation and only the twelve bridge calls', async () => {
+    expectBlocked = true
+    try {
+      const r = await page.evaluate(async () => {
+        const attempt = async (url) => {
+          try {
+            await fetch(url)
+            return 'allowed'
+          } catch {
+            return 'blocked'
+          }
+        }
+        const popup = window.open('https://example.com/')
+        const https = await attempt('https://example.com/')
+        const file = await attempt('file:///etc/hosts')
+        const href = location.href
+        location.assign('https://example.com/')
+        await new Promise((done) => setTimeout(done, 600))
+        const stayed = location.href === href && Boolean(document.querySelector('.app'))
+        // Still the same, working app: an in-page click on the session button opens the session dialog.
+        document.querySelector('.session-button')?.click()
+        await new Promise((done) => setTimeout(done, 250))
+        const answered = Boolean(document.querySelector('dialog[open] h2#modal-title'))
+        return {
+          require: typeof require,
+          process: typeof process,
+          keys: Object.keys(window.trace ?? {}).sort(),
+          csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? '',
+          https,
+          file,
+          popup: popup === null,
+          stayed,
+          answered
+        }
+      })
+      const expected = ['compare', 'fileContent', 'fileDiff', 'getEvidence', 'listSessions', 'loadSession', 'onLoadProgress', 'pickEventsFile', 'pickRepo', 'platform', 'releaseSession', 'repoForSession']
+      expectAll([
+        [`require is ${r.require}`, r.require === 'undefined'],
+        [`process is ${r.process}`, r.process === 'undefined'],
+        [`the bridge exposes ${JSON.stringify(r.keys)}`, JSON.stringify(r.keys) === JSON.stringify(expected)],
+        ["the content security policy does not forbid connections (connect-src 'none')", /connect-src 'none'/.test(r.csp)],
+        ['a request to the internet was allowed', r.https === 'blocked'],
+        ['a request for a local file was allowed', r.file === 'blocked'],
+        ['window.open opened a window', r.popup],
+        ['the page navigated away', r.stayed],
+        ['the app stopped answering after the blocked navigation', r.answered]
+      ])
+    } finally {
+      expectBlocked = false
+    }
+  })
+
+  await check('no script error or unexpected console error occurred during the whole run', async () => {
+    assert(problems.length === 0, problems.slice(0, 8).join('\n'))
+  })
+}
+
+let crashed = null
+try {
+  await run()
+} catch (error) {
+  crashed = error
+  console.log(`\nThe run stopped early: ${error.stack ?? error.message}`)
+} finally {
+  await app?.close().catch(() => {})
+  rmSync(work, { recursive: true, force: true })
+}
+
+if (perfRows.length > 0) {
+  console.log('\nRender measurements on this machine (informational, not a promise):')
+  for (const r of perfRows) {
+    console.log(`  ${r.label.padEnd(26)} frames/s ${String(r.fps).padStart(5)}  interval ${String(r.intervalMs).padStart(5)} ms  frame driver ${String(r.driverMs).padStart(5)} ms  draw calls ${String(r.drawCalls).padStart(3)}  triangles ${String(r.triangles).padStart(5)}  cards ${r.cards}`)
+  }
+}
+const failed = outcomes.filter((o) => !o.ok)
+console.log(`\n${outcomes.length - failed.length} of ${outcomes.length} checks passed${failed.length ? `, ${failed.length} failed` : ''}.${shotPath && !failed.length ? `\nScreenshot: ${shotPath}` : ''}`)
+process.exit(crashed || failed.length > 0 ? 1 : 0)

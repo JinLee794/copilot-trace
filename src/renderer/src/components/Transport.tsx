@@ -724,7 +724,7 @@ export function Transport({ derived }: { derived: Derived }): ReactElement {
             disabled={length === 0}
             onClick={() => jumpNotable(-1)}
             aria-label="Previous stop"
-            title="Previous stop: a failure, question, interruption or correction (J)"
+            title="Previous stop: a failure, question, interruption or correction, else the start (J)"
           >
             <Glyph name="prev" size={18} />
           </button>
@@ -750,7 +750,7 @@ export function Transport({ derived }: { derived: Derived }): ReactElement {
             disabled={length === 0}
             onClick={() => jumpNotable(1)}
             aria-label="Next stop"
-            title="Next stop: a failure, question, interruption or correction (K)"
+            title="Next stop: a failure, question, interruption or correction, else the end (K)"
           >
             <Glyph name="next" size={18} />
           </button>

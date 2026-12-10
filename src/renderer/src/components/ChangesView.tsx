@@ -547,6 +547,10 @@ export function ChangesRight({ derived }: { derived: Derived }): ReactElement {
     seekStep(target)
     setState({ tab: 'process' })
   }
+  const showValidation = (): void => {
+    seekStep(touch.validationAfter)
+    setState({ tab: 'process' })
+  }
   const dir = dirname(file.path)
   const delta = file.binary || file.additions === null ? null : { add: file.additions, del: file.deletions ?? 0 }
 
@@ -622,7 +626,7 @@ export function ChangesRight({ derived }: { derived: Derived }): ReactElement {
         {touch.validationAfter >= 0 && (
           <p className="note">
             A later command that looks like validation was recorded. It is not known whether it exercised this file.{' '}
-            <button type="button" className="link-button" onClick={() => seekStep(touch.validationAfter)}>
+            <button type="button" className="link-button" onClick={showValidation}>
               Show that command
             </button>
           </p>

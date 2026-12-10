@@ -157,7 +157,7 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Space', 'Play or pause'],
   ['← →', 'Previous or next step (Shift moves five)'],
   ['Home  End', 'First or last step'],
-  ['J  K', 'Previous or next notable step: a failure, question, interruption or correction'],
+  ['J  K', 'Previous or next notable step (a failure, question, interruption or correction); with none left, the start or the end'],
   ['F', 'Follow Copilot with the camera'],
   ['1  2  3', 'Overview, Follow or Inspect camera'],
   ['[  ]', 'Slower or faster playback'],

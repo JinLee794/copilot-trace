@@ -1,6 +1,6 @@
 // The playhead: one mutable position that the avatar, camera, timeline and inspector all follow. It is driven by its own
 // animation-frame loop that only runs while playing, so a paused app does no work.
-import { advance, clampU, MIN_DWELL_MS, SPEEDS, type PlayState, type Track } from '@core/playback'
+import { advance, clampU, MIN_DWELL_MS, SPEEDS, stepBy as stepPlayState, type PlayState, type Track } from '@core/playback'
 import { positionAtOrAfter } from '@core/filters'
 import type { TraceStep } from '@core/types'
 import { getState, setState } from './store'
@@ -96,8 +96,9 @@ export function seekStep(index: number): void {
   seekPos(posOfStep(index))
 }
 
+/** One displayed step either way, counted from the step the timeline shows, even when paused mid-flight. */
 export function stepBy(delta: number): void {
-  seekPos(Math.round(playhead.u) + delta)
+  seekPos(stepPlayState({ u: playhead.u, playing: false, speed: playhead.speed }, delta, playhead.length).u)
 }
 
 export function setSpeed(speed: number): void {

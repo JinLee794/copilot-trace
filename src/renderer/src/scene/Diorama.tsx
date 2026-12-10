@@ -61,6 +61,7 @@ interface SceneProps {
 function Scene({ derived, tabs, stage, tip, onHover, onContextLost }: SceneProps): ReactElement {
   const gl = useThree((s) => s.gl)
   const camera = useThree((s) => s.camera) as OrthographicCamera
+  const scene = useThree((s) => s.scene)
   const invalidate = useThree((s) => s.invalidate)
   const [world] = useState(() => new PaperWorld())
   const [rig] = useState(() => new CameraRig())
@@ -87,7 +88,14 @@ function Scene({ derived, tabs, stage, tip, onHover, onContextLost }: SceneProps
     headOff: ''
   })
 
-  useEffect(() => () => world.dispose(), [world])
+  // A scene that is gone must not leave its counters behind: a new scene counts its frames from 1, so stale numbers would read as a stall.
+  useEffect(
+    () => () => {
+      world.dispose()
+      delete probe().perf
+    },
+    [world]
+  )
 
   // New data: rebuild the world from the layout this component was handed and forget the old framing.
   useEffect(() => {
@@ -253,6 +261,21 @@ function Scene({ derived, tabs, stage, tip, onHover, onContextLost }: SceneProps
     }
   }, [gl, camera, world])
 
+  // The draw counters are only complete once a frame has been drawn, which is after the driver below returns.
+  useEffect(() => {
+    const previous = scene.onAfterRender
+    scene.onAfterRender = (renderer) => {
+      const perf = probe().perf as { drawCalls: number; triangles: number; textures: number } | undefined
+      if (!perf) return
+      perf.drawCalls = renderer.info.render.calls
+      perf.triangles = renderer.info.render.triangles
+      perf.textures = renderer.info.memory.textures
+    }
+    return () => {
+      scene.onAfterRender = previous
+    }
+  }, [scene])
+
   useFrame((state, delta) => {
     const started = performance.now()
     const layout = world.currentLayout
@@ -314,6 +337,7 @@ function Scene({ derived, tabs, stage, tip, onHover, onContextLost }: SceneProps
     if (d.lastAt && started - d.lastAt < 120) d.interval = d.interval === 0 ? started - d.lastAt : d.interval * 0.9 + (started - d.lastAt) * 0.1
     d.lastAt = started
     d.cost = d.cost * 0.9 + (performance.now() - started) * 0.1
+    // Seeded from the previous draw; the after-render hook above replaces these three with this frame's own numbers.
     const info = state.gl.info
     probe().perf = {
       frames: d.frames,

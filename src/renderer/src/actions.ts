@@ -4,10 +4,10 @@ import type { LoadedSession } from '@core/api'
 import { defaultFilters, type ChipId, type FilterState } from '@core/filters'
 import { WORKTREE_HEAD, type RepoInfo } from '@core/gitTypes'
 import { pathsMatchBySuffix } from '@core/paths'
-import { isQuestion } from '@core/playback'
+import { findStep, isQuestion } from '@core/playback'
 import type { TraceStep } from '@core/types'
 import { gitFor, loadDemoSession, native } from './bridge'
-import { playhead, resetPlayhead, seekPos, seekStep } from './playhead'
+import { playhead, posOf, resetPlayhead, seekPos, seekStep } from './playhead'
 import { emptyChanges, getState, setState, type CameraMode } from './store'
 
 function applyLoaded(loaded: LoadedSession): void {
@@ -69,15 +69,11 @@ export function isNotable(step: TraceStep): boolean {
   return step.status === 'failed' || isQuestion(step) || step.op === 'interrupt' || step.flags.some((f) => f.id === 'course-correction')
 }
 
+/** Goes to the previous or next notable step, counted from the step the timeline shows; with none left that way, to the start or the end. */
 export function jumpNotable(dir: 1 | -1): void {
   const { order, steps } = playhead
-  const from = Math.round(playhead.u)
-  for (let p = from + dir; p >= 0 && p < order.length; p += dir) {
-    if (isNotable(steps[order[p]])) {
-      seekPos(p)
-      return
-    }
-  }
+  const found = findStep(order, steps, posOf(playhead.u), dir, isNotable)
+  seekPos(found >= 0 ? found : dir < 0 ? 0 : order.length - 1)
 }
 
 export function selectStep(index: number): void {

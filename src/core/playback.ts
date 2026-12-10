@@ -111,9 +111,9 @@ export function seek(state: PlayState, u: number, length: number): PlayState {
   return { ...state, u: clampU(u, length) }
 }
 
-/** Whole-step move that lands exactly on a step. */
+/** Whole-step move that lands exactly on a step, counted from the step the playhead has reached (the integer part of `u`). */
 export function stepBy(state: PlayState, delta: number, length: number): PlayState {
-  const here = Math.round(state.u)
+  const here = Math.floor(state.u + 1e-6)
   return { ...state, playing: false, u: clampU(here + delta, length) }
 }
 
