@@ -141,10 +141,11 @@ export const HOUSEKEEPING = new Set([
   'stop_powershell'
 ])
 
-const PATH_KEYS = ['path', 'file_path', 'filePath', 'file', 'filename', 'target_file', 'notebook_path', 'relative_path']
-const OLD_KEYS = ['old_str', 'old_string', 'oldString', 'oldText', 'old_text']
-const NEW_KEYS = ['new_str', 'new_string', 'newString', 'newText', 'new_text']
-const FILE_TEXT_KEYS = ['file_text', 'content', 'contents', 'text', 'file_content']
+export const PATH_KEYS = ['path', 'file_path', 'filePath', 'file', 'filename', 'target_file', 'notebook_path', 'relative_path']
+export const OLD_KEYS = ['old_str', 'old_string', 'oldString', 'oldText', 'old_text']
+export const NEW_KEYS = ['new_str', 'new_string', 'newString', 'newText', 'new_text']
+export const FILE_TEXT_KEYS = ['file_text', 'content', 'contents', 'text', 'file_content']
+export const PATCH_KEYS = ['input', 'patch', 'diff']
 
 function asRec(v: unknown): Rec {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : {}
@@ -287,7 +288,7 @@ function classifyRead(op: string, a: Rec): Classified {
 }
 
 function classifyEdit(op: string, a: Rec): Classified {
-  const patchText = anyStr(a, ['input', 'patch', 'diff'])
+  const patchText = anyStr(a, PATCH_KEYS)
   if (op.includes('patch') || (patchText && /^\*\*\* (Begin|Update|Add|Delete)|^diff --git|^--- /m.test(patchText.slice(0, 2000)))) {
     const perFile = parsePatch(patchText ?? '')
     const paths = perFile.map((f) => f.path)

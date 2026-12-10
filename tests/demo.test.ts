@@ -59,7 +59,7 @@ describe('fictional demo', () => {
   })
 
   it('shows the interruption and the correction that followed it', () => {
-    const interrupted = steps.find((s) => s.path === 'src/ui/SessionBanner.tsx' || s.paths.includes('src/ui/SessionBanner.tsx'))
+    const interrupted = steps.find((s) => s.paths.includes('src/ui/SessionBanner.tsx'))
     expect(interrupted?.status).toBe('unfinished')
     expect(flagIds(interrupted!)).toContain('interrupted')
     expect(steps.some((s) => s.kind === 'input' && s.op === 'interrupt')).toBe(true)
@@ -75,7 +75,7 @@ describe('fictional demo', () => {
   })
 
   it('serves evidence for every step from the demo log, without hidden reasoning', () => {
-    const refs = steps.filter((s) => s.kind !== 'quiet').slice(0, 12).map((s) => s.refs.start)
+    const refs = steps.flatMap((s) => (s.kind !== 'quiet' && s.refs.start ? [s.refs.start] : [])).slice(0, 12)
     const evidence = demoEvidence(refs)
     expect(evidence).toHaveLength(refs.length)
     for (const item of evidence) {
