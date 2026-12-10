@@ -105,6 +105,9 @@ export function focusFor(map: CodebaseMap, pick: MapPick | null, trace: { node: 
         })
         return { nodes, edges }
       }
+      // A district is a block of a folded map: whoever draws one turns this pick into a `node` pick on that map first.
+      case 'district':
+        return null
     }
   }
   return hover !== null && map.nodes[hover] ? neighbours(map, hover) : null
@@ -126,6 +129,8 @@ export function pickedNode(map: CodebaseMap, pick: MapPick | null): number {
       const i = map.interfaces[pick.index]
       return i?.providerNodes[0] ?? i?.consumerNodes[0] ?? -1
     }
+    case 'district':
+      return -1
   }
 }
 

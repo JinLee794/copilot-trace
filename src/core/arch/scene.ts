@@ -76,6 +76,8 @@ export interface SceneOptions {
   maxEdges?: number
   /** Widest a row of blocks may get, in scene units. Left out, the layout picks the one that fills the stage best. */
   rowLimit?: number
+  /** Sets of parts that belong together (an open district): they sit side by side and get a floor outline of their own. */
+  groups?: ReadonlyArray<{ id: string; label: string; nodes: readonly number[] }>
 }
 
 /** Scene settings for a lens: the connections it shows, and for "Issues" only those that carry a finding. */
@@ -129,11 +131,23 @@ export interface SceneSlab {
   parts: number
 }
 
+export interface SceneGroup {
+  id: string
+  label: string
+  /** Floor outlines, one for each row the group's blocks sit in. */
+  polys: Pt[][]
+  /** The front left corner of the outline nearest the viewer, where the group's label hangs. */
+  labelAt: Pt
+  /** Indices into `Scene.blocks`. */
+  blocks: number[]
+}
+
 export interface Scene {
   tilt: TiltName
   kx: number
   ky: number
   slabs: SceneSlab[]
+  groups: SceneGroup[]
   blocks: SceneBlock[]
   edges: SceneEdge[]
   /** Block indices in paint order: far to near, then left to right. */
@@ -152,12 +166,17 @@ const TARGET_ASPECT = 1.1
 const MIN_WIDTH = 560
 const DEPTH = 56
 const ROW_GAP = 34
+/** Screen pixels left clear between the top of a block and the face of the one behind it. */
+const ROW_CLEAR = 12
+/** Rows never stand further apart than this, however flat the tilt. */
+const ROW_GAP_MAX = 104
 const PAD = 20
 const TIER_GAP = 70
 const SLAB_PAD = 28
 const CHAR_W = 6.4
 const TITLE_CHAR_W = 8.6
-const MAX_H = 84
+const MAX_H = 49
+const GROUP_PAD = 9
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
 const round = (v: number): number => Math.round(v * 10) / 10
@@ -176,16 +195,45 @@ interface Size {
   h: number
 }
 
-/** Width follows the file count, height follows lines of code, so a big part looks big and a one-file part does not. */
+/**
+ * Width follows the file count, height follows lines of code, so a big part looks big and a one-file part does not. Height
+ * grows slowly: the biggest part is about three and a half times the smallest, so a tall block never hides the name of the
+ * one behind it.
+ */
 export function blockSize(node: ArchNode): Size {
   if (node.kind === 'component') {
     const byFiles = 64 + 11 * Math.sqrt(Math.max(1, node.files))
     const byName = node.name.length * 6.8 + 22
-    const h = clamp(Math.round(18 * Math.log10(node.loc + 10) - 6), 14, MAX_H)
-    return { w: Math.round(clamp(Math.max(byFiles, byName), 92, 176)), d: DEPTH, h }
+    const h = clamp(Math.round(9 * Math.log10(node.loc + 10) + 5), 14, MAX_H)
+    // A district says how many parts it holds on its front face, which needs room.
+    const w = Math.round(clamp(Math.max(byFiles, byName, node.parts ? 150 : 0), 92, 176))
+    return { w, d: DEPTH, h }
   }
   const w = Math.round(clamp(node.name.length * 6.8 + 28, 104, 170))
   return { w, d: DEPTH, h: node.kind === 'infra' ? 20 : 30 }
+}
+
+/** What a block says on its front face: size, or for a district how many parts it stands for. */
+export function blockStat(n: ArchNode): string {
+  if (n.kind !== 'component') return n.subtitle
+  const lines = `${compact(n.loc)} lines`
+  return n.parts ? `${n.parts} parts · ${lines}` : `${n.files} ${n.files === 1 ? 'file' : 'files'} · ${lines}`
+}
+
+/** Moves the members of each group next to each other, at the place of the group's first member. Other parts keep their order. */
+export function clusterGroups(list: number[], groupOf: ReadonlyMap<number, number>): void {
+  const out: number[] = []
+  const done = new Set<number>()
+  for (const n of list) {
+    const g = groupOf.get(n)
+    if (g === undefined) {
+      out.push(n)
+    } else if (!done.has(g)) {
+      done.add(g)
+      for (const m of list) if (groupOf.get(m) === g) out.push(m)
+    }
+  }
+  list.splice(0, list.length, ...out)
 }
 
 // --- ordering ------------------------------------------------------------------------------------------------------
@@ -299,6 +347,9 @@ function build(map: CodebaseMap, options: SceneOptions, rowLimit: number): Scene
   })
   const tiers = TIER_ORDER.filter((t) => byTier.has(t))
   orderTiers(tiers, byTier, nodes, map.edges)
+  const groupOf = new Map<number, number>()
+  options.groups?.forEach((g, gi) => g.nodes.forEach((n) => groupOf.set(n, gi)))
+  if (groupOf.size > 0) for (const list of byTier.values()) clusterGroups(list, groupOf)
 
   // Flow each tier into rows no wider than ROW_LIMIT.
   const rowsByTier = new Map<Tier, Placed[][]>()
@@ -329,7 +380,14 @@ function build(map: CodebaseMap, options: SceneOptions, rowLimit: number): Scene
   for (const tier of tiers) {
     const rows = rowsByTier.get(tier) as Placed[][]
     const z0 = z
-    const z1 = z0 + 2 * PAD + rows.length * DEPTH + (rows.length - 1) * ROW_GAP
+    // A row stands far enough behind the one in front that the tallest block there does not cover the face of the blocks
+    // behind it: the gap grows with that height and shrinks as the tilt shows more depth.
+    const rowZ: number[] = []
+    rows.forEach((_, r) => {
+      const gap = r === 0 ? 0 : Math.min(ROW_GAP_MAX, Math.max(ROW_GAP, (Math.max(...rows[r - 1].map((p) => p.size.h)) + ROW_CLEAR) / ky))
+      rowZ.push(r === 0 ? PAD : rowZ[r - 1] + DEPTH + gap)
+    })
+    const z1 = z0 + rowZ[rowZ.length - 1] + DEPTH + PAD
     z = z1 + TIER_GAP
     const poly = [P(-SLAB_PAD, 0, z0), P(width + SLAB_PAD, 0, z0), P(width + SLAB_PAD, 0, z1), P(-SLAB_PAD, 0, z1)]
     const parts = rows.reduce((s, r) => s + r.length, 0)
@@ -344,7 +402,7 @@ function build(map: CodebaseMap, options: SceneOptions, rowLimit: number): Scene
     rows.forEach((row, r) => {
       const rowWidth = row.reduce((s, p) => s + p.size.w, 0) + GAP * (row.length - 1)
       let x = (width - rowWidth) / 2
-      const bz = z0 + PAD + r * (DEPTH + ROW_GAP)
+      const bz = z0 + rowZ[r]
       for (const { node, size } of row) {
         const { w, d, h } = size
         const n = nodes[node]
@@ -356,9 +414,8 @@ function build(map: CodebaseMap, options: SceneOptions, rowLimit: number): Scene
         const BLt = P(x, h, bz + d)
         const BRb = P(x + w, 0, bz + d)
         const center = P(x + w / 2, h, bz + d / 2)
-        const statText =
-          n.kind === 'component' ? `${n.files} ${n.files === 1 ? 'file' : 'files'} · ${compact(n.loc)} lines` : n.subtitle
-        const showStat = h >= 26 && w >= 96 && statText !== ''
+        const statText = blockStat(n)
+        const showStat = h >= 22 && w >= 96 && statText !== ''
         blockOfNode[node] = blocks.length
         blocks.push({
           node,
@@ -387,6 +444,28 @@ function build(map: CodebaseMap, options: SceneOptions, rowLimit: number): Scene
   // Painter's order: the farthest row first, then left to right, so nearer and right-hand blocks cover the rest.
   const order = blocks.map((_, i) => i).sort((a, b) => blocks[b].z - blocks[a].z || blocks[a].x - blocks[b].x)
 
+  // A floor outline around each group's blocks in a row.
+  const groups: SceneGroup[] = []
+  if (options.groups) {
+    options.groups.forEach((g, gi) => {
+      const members = blocks.map((b, i) => (groupOf.get(b.node) === gi ? i : -1)).filter((i) => i >= 0)
+      if (members.length === 0) return
+      const byRow = new Map<string, number[]>()
+      for (const i of members) {
+        const key = `${blocks[i].tier}:${blocks[i].row}`
+        byRow.set(key, [...(byRow.get(key) ?? []), i])
+      }
+      const polys = [...byRow.values()].map((row) => {
+        const x0 = Math.min(...row.map((i) => blocks[i].x)) - GROUP_PAD
+        const x1 = Math.max(...row.map((i) => blocks[i].x + blocks[i].w)) + GROUP_PAD
+        const z0 = blocks[row[0]].z - GROUP_PAD
+        const z1 = blocks[row[0]].z + blocks[row[0]].d + GROUP_PAD
+        return [P(x0, 0, z0), P(x1, 0, z0), P(x1, 0, z1), P(x0, 0, z1)]
+      })
+      groups.push({ id: g.id, label: g.label, polys, labelAt: polys.reduce((best, p) => (p[0].y > best.y ? p[0] : best), polys[0][0]), blocks: members })
+    })
+  }
+
   const edges = layoutEdges(map, options, blocks, blockOfNode, P)
 
   const bounds = unionBox([
@@ -394,9 +473,10 @@ function build(map: CodebaseMap, options: SceneOptions, rowLimit: number): Scene
       pointsBox([...s.poly, { x: s.labelAt.x - Math.max(s.title.length * TITLE_CHAR_W, s.sub.length * 6) - 4, y: s.labelAt.y - 18 }, { x: s.labelAt.x, y: s.labelAt.y + 18 }])
     ),
     ...blocks.map((b) => ({ x: b.box.x, y: b.box.y - 10, w: b.box.w, h: b.box.h + 10 })),
+    ...groups.flatMap((g) => [...g.polys.map(pointsBox), { x: g.labelAt.x, y: g.labelAt.y, w: 140, h: 22 }]),
     ...edges.map((e) => pointsBox([e.label]))
   ])
-  return { tilt: options.tilt, kx, ky, slabs, blocks, edges, order, blockOfNode, bounds }
+  return { tilt: options.tilt, kx, ky, slabs, groups, blocks, edges, order, blockOfNode, bounds }
 }
 
 function layoutEdges(
@@ -567,9 +647,10 @@ export function neighborBlock(scene: Scene, from: number, direction: NavDirectio
 /** The visible rectangle of the scene, in scene units. This is the SVG `viewBox`. */
 export type View = Box
 
-export function fitView(bounds: Box, aspect: number, margin = 28): View {
+/** `below` is extra room under the scene, in scene units, for controls that float over the bottom of the stage. */
+export function fitView(bounds: Box, aspect: number, margin = 28, below = 0): View {
   const w0 = bounds.w + margin * 2
-  const h0 = bounds.h + margin * 2
+  const h0 = bounds.h + margin * 2 + below
   let w = w0
   let h = h0
   if (w / h < aspect) w = h * aspect

@@ -28,7 +28,7 @@ Developers and reviewers who want to inspect a Copilot session stored on their o
 - Electron desktop shell with a fictional first-launch demo and read-only local `events.jsonl` discovery/open flows.
 - Searchable, filterable, replayable process view with a 2.5D paper diorama, flat-list alternative, event inspector and sanitized evidence.
 - Read-only Git base/head and working-tree comparison for a selected repository.
-- A read-only **Architecture** map of the selected repository: a static analysis that shows which parts feed which, where the front end meets the back end, the entry points, how the infrastructure files fit around the code, and where the structure looks wrong. It can overlay what a session read, edited or failed on.
+- A read-only **Architecture** map of the selected repository: a static analysis that shows which parts feed which, where the front end meets the back end, the entry points, how the infrastructure files fit around the code, and where the structure looks wrong. Crowded maps can fold into explorable folder districts and quiet dense connection sets until a person focuses a part. It can overlay what a session read, edited or failed on.
 - Import diagnostics and recorded/derived/heuristic provenance labels.
 
 ## Not in scope
