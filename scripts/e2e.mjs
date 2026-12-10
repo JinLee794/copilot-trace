@@ -6,8 +6,9 @@
 //   E2E_VERBOSE=1 npm run e2e                        also print what each step of the edge-case log showed
 //
 // Nothing here reads a real Copilot log. The checks use the committed synthetic fixture
-// (tests/fixtures/edge-cases.events.jsonl), a throw-away Git repository and a throw-away session folder, all in the OS temp
-// folder and removed at the end. The app is told where they are with three environment variables that only the main process
+// (tests/fixtures/edge-cases.events.jsonl), two throw-away Git repositories (one for Final changes, one tiny Node project for
+// the Architecture tab) and throw-away session folders, all in the OS temp folder and removed at the end. The app is told
+// where they are with three environment variables that only the main process
 // reads (TRACE_SESSION_ROOT, TRACE_E2E_FILE, TRACE_E2E_REPO); the renderer never receives a path from the outside.
 //
 // The exit code is 1 when any check fails.
@@ -123,6 +124,49 @@ const fingerprint = (path) => {
   return { path, sha256: createHash('sha256').update(readFileSync(path)).digest('hex'), size: stat.size, mtimeMs: stat.mtimeMs }
 }
 
+/** A tiny Node project for the Architecture tab: one route, a client that calls it, a database pool, a Dockerfile and one broken import. */
+function makeArchRepo(dir) {
+  const files = {
+    'package.json': `${JSON.stringify({ name: 'arch-fixture', version: '1.0.0', private: true, scripts: { start: 'node dist/server.js' }, dependencies: { express: '^4.19.0', pg: '^8.11.0' } }, null, 2)}\n`,
+    'src/server.ts': "import express from 'express'\nimport { query } from './db/pool'\n\nconst app = express()\n\napp.get('/api/items', async (_req, res) => {\n  res.json(await query('select * from items'))\n})\n\napp.listen(3000)\n",
+    'src/ui/client.ts': "import { label } from './broken'\n\nexport async function loadItems(): Promise<string[]> {\n  const res = await fetch('/api/items')\n  return (await res.json()).map(label)\n}\n",
+    'src/ui/broken.ts': "import { x } from './missing'\n\nexport const label = (item: string): string => item + x\n",
+    'src/db/pool.ts': "import { Pool } from 'pg'\n\nconst pool = new Pool()\n\nexport const query = (text: string) => pool.query(text)\n",
+    Dockerfile: 'FROM node\nCOPY src ./src\nCMD ["node","dist/server.js"]\n'
+  }
+  git(dir, 'init', '-q', '-b', 'main')
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true })
+    writeFileSync(join(dir, path), text)
+  }
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Tiny project')
+}
+
+/** Every file and folder under `dir` (the .git folder included) with its size, and the index by content: the app must leave all of it alone. */
+function treeOf(dir) {
+  const listing = []
+  const walk = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const path = join(current, entry.name)
+      if (entry.isDirectory()) {
+        listing.push(`${path.slice(dir.length)}/`)
+        walk(path)
+      } else listing.push(`${path.slice(dir.length)} ${statSync(path).size}`)
+    }
+  }
+  walk(dir)
+  const index = join(dir, '.git', 'index')
+  return {
+    listing: listing.sort(),
+    index: existsSync(index) ? createHash('sha256').update(readFileSync(index)).digest('hex') : null,
+    head: git(dir, 'rev-parse', 'HEAD').trim(),
+    refs: git(dir, 'for-each-ref'),
+    // --no-optional-locks keeps this script's own look from refreshing the index it is checking
+    status: git(dir, '--no-optional-locks', 'status', '--porcelain')
+  }
+}
+
 /* ------------------------------------------------------------------ the run */
 
 const work = mkdtempSync(join(tmpdir(), 'trace-e2e-'))
@@ -160,6 +204,14 @@ const repoSnapshot = () => ({
   indexLock: existsSync(join(repoDir, '.git', 'index.lock'))
 })
 const repoBefore = repoSnapshot()
+
+// A second throw-away repository for the Architecture tab, and the session that was "run" in it (written once the first session has been listed).
+const archRepoDir = join(work, 'arch-repo')
+const ARCH_SESSION_ID = '66666666-7777-4888-8999-000000000000'
+const archSessionDir = join(sessionRoot, ARCH_SESSION_ID)
+mkdirSync(archRepoDir, { recursive: true })
+makeArchRepo(archRepoDir)
+const archBefore = treeOf(archRepoDir)
 
 const launchEnv = { ...process.env, TRACE_SESSION_ROOT: sessionRoot, TRACE_E2E_FILE: fixture, TRACE_E2E_REPO: repoDir, ...HERMETIC_GIT }
 delete launchEnv.ELECTRON_RUN_AS_NODE
@@ -251,6 +303,73 @@ const tabButton = (name) => page.locator('nav[aria-label="Views"] button', { has
 const cameraButton = (name) => page.locator('[role="group"][aria-label="Camera"] button', { hasText: name })
 const centreButton = (name) => page.locator('[role="group"][aria-label="Centre view"] button', { hasText: name })
 const stageData = (key) => page.$eval('section.stage', (el, k) => el.dataset[k], key)
+
+/* ---- Architecture tab helpers */
+
+const lensButton = (name) => page.locator('.map-toolbar [role="group"][aria-label="Lens"] button', { hasText: name })
+const tiltButton = (name) => page.locator('.map-toolbar [role="group"][aria-label="Tilt"] button', { hasText: name })
+const listButton = (name) => page.locator('section.map-left [role="group"][aria-label="List"] button', { hasText: name })
+const testsButton = () => page.locator('.map-toolbar button.chip-toggle', { hasText: 'Tests' })
+
+/** What the map shows right now: counts, the pressed toolbar buttons, and enough of the drawing to tell two scenes apart. */
+const mapNow = () =>
+  page.evaluate(() => {
+    const pressed = (label) => [...document.querySelectorAll(`.map-toolbar [role="group"][aria-label="${label}"] button[aria-pressed="true"]`)].map((b) => b.textContent.trim())
+    const blocks = [...document.querySelectorAll('.map-svg .map-block')]
+    const tests = document.querySelector('.map-toolbar button.chip-toggle')
+    return {
+      blocks: blocks.length,
+      slabs: document.querySelectorAll('.map-svg .map-slab').length,
+      edges: document.querySelectorAll('.map-svg g.map-edge').length,
+      changed: [...document.querySelectorAll('.map-svg .map-pin[data-kind="change"]')].map((p) => p.textContent.trim()),
+      lens: pressed('Lens'),
+      tilt: pressed('Tilt'),
+      tests: tests ? tests.getAttribute('aria-pressed') === 'true' : null,
+      viewBox: document.querySelector('.map-svg')?.getAttribute('viewBox') ?? '',
+      shape: blocks.map((b) => b.querySelector('.face-top')?.getAttribute('points') ?? '').join('|'),
+      focus: document.activeElement?.id ?? '',
+      stop: document.querySelector('.map-svg .map-block[tabindex="0"]')?.id ?? '',
+      parts: Number(document.querySelector('section.map-left .panel-meta')?.textContent?.replace(/\D/g, '')) || 0,
+      title: document.querySelector('section.map-right h2')?.textContent?.trim() ?? ''
+    }
+  })
+const mapRows = () =>
+  page.$$eval('section.map-left .map-row', (rows) =>
+    rows.map((r) => ({ title: r.querySelector('.map-row-title')?.textContent?.trim() ?? '', sub: r.querySelector('.map-row-sub')?.textContent?.trim() ?? '', badge: r.querySelector('.map-badge')?.textContent?.trim() ?? '' }))
+  )
+const mapCounts = () => page.$$eval('section.map-left .map-lists .map-count', (c) => c.map((x) => Number(x.textContent)))
+
+/** A point on the front face of a block where a click really lands on that block and not on a connection drawn over it. */
+const blockPoint = (id) =>
+  page.evaluate((blockId) => {
+    const el = document.getElementById(blockId)
+    const r = el?.querySelector('.face-front')?.getBoundingClientRect()
+    if (!el || !r) return null
+    for (const fy of [0.5, 0.3, 0.7, 0.85]) {
+      for (const fx of [0.5, 0.25, 0.75, 0.15, 0.85]) {
+        const x = r.x + r.width * fx
+        const y = r.y + r.height * fy
+        if (document.elementFromPoint(x, y)?.closest('.map-block') === el) return { x, y }
+      }
+    }
+    return null
+  }, id)
+
+/** Opens the Architecture tab and puts its controls back to their defaults, so every check starts from the same picture. */
+async function openArchitecture() {
+  if (await dialogOpen()) await page.keyboard.press('Escape')
+  if ((await tabNow()) !== 'Architecture') await tabButton('Architecture').click()
+  await page.waitForSelector('.map-svg .map-block')
+  const now = await mapNow()
+  if (now.title !== 'Inspector') await page.click('section.map-right .map-back')
+  if (await page.$('.map-trace')) await page.click('.map-trace .link-button')
+  if (now.lens[0] !== 'Overview') await lensButton('Overview').click()
+  if (now.tilt[0] !== 'Tall') await tiltButton('Tall').click()
+  if (now.tests) await testsButton().click()
+  if ((await page.$eval('#trace-search', (el) => el.value)) !== '') await page.fill('#trace-search', '')
+  await listButton('Parts').click()
+  await until(mapNow, (m) => m.lens[0] === 'Overview' && m.tilt[0] === 'Tall' && m.tests !== true && m.title === 'Inspector', 'the map to be back at its defaults')
+}
 
 /** Brings the demo back to a known state: Process tab, scene view, default filters, overview camera, replay at the start. */
 async function resetDemoView() {
@@ -603,6 +722,245 @@ async function run() {
     assert(ins.title !== '', 'the inspector is empty')
   })
 
+  console.log('\nThe Architecture tab on the fictional demo repository')
+
+  await demoCheck('Architecture draws the fictional repository, still says it is a demo, and never calls analysis recorded', async () => {
+    await openArchitecture()
+    const now = await mapNow()
+    const groups = await page.$$eval('section.map-left section.map-group', (g) => g.map((x) => ({ label: x.getAttribute('aria-label'), rows: x.querySelectorAll('.map-row').length })))
+    const quality = groups.find((g) => g.label === 'Tests & tooling')?.rows ?? 0
+    const [parts, findings, entries] = await mapCounts()
+    assert(now.blocks > 0, 'The map drew no blocks.')
+    equal(now.parts, parts, 'the parts count in the header and on the Parts tab')
+    equal(now.blocks, now.parts - quality, 'blocks drawn without the Tests tier (the Tests toggle is off)')
+    equal(now.slabs, groups.length - (quality > 0 ? 1 : 0), 'tier slabs drawn without the Tests tier')
+    assert(findings > 0 && entries > 0, `The left panel counts ${findings} findings and ${entries} entries.`)
+    const label = await page.$eval('svg.map-svg', (s) => s.getAttribute('aria-label'))
+    assert(label.includes('acme-portal') && label.includes(`${now.parts} parts`), `The map is labelled "${label}".`)
+    const stats = await page.$eval('p.map-stats', (e) => e.textContent)
+    assert(/acme-portal/.test(stats), `The stats line reads "${stats}".`)
+    const marks = await page.evaluate(() => ({
+      tag: document.querySelector('.tag-demo')?.textContent?.trim() ?? '',
+      source: document.querySelector('.statusbar-source')?.textContent?.trim() ?? '',
+      recorded: document.querySelectorAll('section.map-left .prov-recorded, section.map-right .prov-recorded').length,
+      derived: document.querySelectorAll('section.map-right .prov-derived').length,
+      heuristic: document.querySelectorAll('section.map-right .prov-heuristic').length
+    }))
+    expectAll([
+      [`the top bar reads "${marks.tag}"`, /Fictional demo/.test(marks.tag)],
+      [`the status bar reads "${marks.source}"`, /Fictional demo/.test(marks.source)],
+      ['an analysis fact is marked Recorded', marks.recorded === 0],
+      ['the overview has no Derived or Heuristic pills', marks.derived > 0 && marks.heuristic > 0]
+    ])
+  })
+
+  await demoCheck('Architecture lists the cycle, the layering breach, the unresolved import and the seams', async () => {
+    await openArchitecture()
+    await listButton('Findings').click()
+    const rows = await until(mapRows, (r) => r.length > 0, 'the findings list')
+    const counts = await mapCounts()
+    equal(rows.length, counts[1], 'finding rows against the Findings count')
+    const text = rows.map((r) => `${r.title} ${r.sub}`).join('\n')
+    expectAll([
+      ['no cycle finding ("import each other")', /import each other/.test(text)],
+      ['no layer finding ("imports ui")', /imports ui/.test(text)],
+      ['no unresolved-import finding', /not there/.test(text)]
+    ])
+    const seams = await page.$$eval('section.map-right ul.map-links', (lists) =>
+      lists.flatMap((l) => [...l.querySelectorAll('li')].map((li) => ({ name: li.querySelector('.map-link-main')?.textContent?.trim() ?? '', badge: li.querySelector('.map-badge')?.textContent?.trim() ?? '' })))
+    )
+    assert(
+      seams.some((s) => /GET \/api\/reports/.test(s.name)),
+      `The seams read ${JSON.stringify(seams.map((s) => s.name))}.`
+    )
+    assert(seams.some((s) => /No provider/.test(s.badge)), 'No seam is marked as having no provider.')
+    await page.click('section.map-left .map-row:has-text("import each other")')
+    await until(mapNow, (m) => m.title === 'Finding', 'the Finding inspector')
+    assert(/import each other/.test(await page.textContent('section.map-right')), 'The Finding inspector does not describe the cycle.')
+    await page.click('section.map-right .map-back')
+    await until(mapNow, (m) => m.title === 'Inspector', 'the overview to return')
+  })
+
+  await demoCheck('Architecture lenses switch, and Request flow and Issues draw fewer connections than Overview', async () => {
+    await openArchitecture()
+    const names = await page.$$eval('.map-toolbar [role="group"][aria-label="Lens"] button', (b) => b.map((x) => x.textContent.trim()))
+    equal(names.join(' | '), 'Overview | Request flow | Infrastructure | Issues | This session', 'the lenses')
+    const seen = {}
+    const notes = new Set()
+    for (const name of names) {
+      await lensButton(name).click()
+      const m = await until(mapNow, (s) => s.lens.length === 1 && s.lens[0] === name, `the ${name} lens to be pressed`)
+      seen[name] = m
+      notes.add(await page.$eval('p.map-lens-note', (e) => e.textContent.trim()))
+    }
+    assert(seen['Request flow'].edges > 0, 'The Request flow lens drew no connections.')
+    assert(seen['Request flow'].edges < seen.Overview.edges, `Request flow draws ${seen['Request flow'].edges} connections and Overview ${seen.Overview.edges}.`)
+    assert(seen.Issues.edges < seen.Overview.edges, `Issues draws ${seen.Issues.edges} connections and Overview ${seen.Overview.edges}.`)
+    equal(notes.size, names.length, 'distinct lens notes')
+    await lensButton('Overview').click()
+    const back = await until(mapNow, (s) => s.lens[0] === 'Overview' && s.edges === seen.Overview.edges, 'Overview to draw all its connections again')
+    equal(back.blocks, seen.Overview.blocks, 'blocks after returning to Overview')
+  })
+
+  await demoCheck('Architecture: a block opens the Part inspector, tracing follows it, and Back returns to the overview', async () => {
+    await openArchitecture()
+    const id = (await mapNow()).stop
+    assert(id.startsWith('map-block-'), `The map has no focusable block (${id}).`)
+    const name = (await page.getAttribute(`#${id}`, 'aria-label')).split('. ')[0]
+    const point = await blockPoint(id)
+    assert(point, 'No point on the front face of the first block is free to click.')
+    await page.mouse.click(point.x, point.y)
+    await until(mapNow, (m) => m.title === 'Part', 'the Part inspector')
+    equal(await page.getAttribute(`#${id}`, 'aria-pressed'), 'true', 'aria-pressed on the chosen block')
+    equal(await page.$eval('section.map-right .insp-title', (e) => e.textContent.trim()), name, 'the inspector title')
+    const reach = await page.$$eval('section.map-right [role="group"][aria-label="Trace connections"] button', (b) => b.map((x) => x.textContent.trim()))
+    equal(reach.join(' | '), 'What it uses | What uses it | Both', 'the trace buttons')
+    const why = await page.$eval('section.map-right section.block:has(h3:has-text("Why this tier")) .prov', (e) => e.textContent.trim())
+    equal(why, 'Heuristic', 'the provenance of the tier')
+    await page.click('section.map-right [aria-label="Trace connections"] button:text-is("Both")')
+    await page.waitForSelector('.map-toolbar .map-trace')
+    assert((await page.textContent('.map-toolbar .map-trace')).includes(name), 'The trace tag does not name the part.')
+    await page.click('.map-toolbar .map-trace .link-button')
+    await until(() => page.$('.map-trace').then(Boolean), (on) => !on, 'the trace to clear')
+    await page.click('section.map-right .map-back')
+    await until(mapNow, (m) => m.title === 'Inspector', 'the overview to return')
+    equal(await page.getAttribute(`#${id}`, 'aria-pressed'), 'false', 'aria-pressed after Back')
+  })
+
+  await demoCheck('Architecture: arrow keys walk between blocks, Enter picks one, Escape lets go, + - 0 move the camera', async () => {
+    await openArchitecture()
+    const ids = await page.$$eval('.map-svg .map-block', (b) => b.map((x) => x.id))
+    const walk = async (from, key) => {
+      await page.focus(`#${from}`)
+      await page.keyboard.press(key)
+      return (await mapNow()).focus
+    }
+    const moved = {}
+    for (const key of ['ArrowRight', 'ArrowDown', 'ArrowUp']) {
+      for (const from of ids) {
+        const to = await walk(from, key)
+        if (to !== from && to.startsWith('map-block-')) {
+          moved[key] = { from, to }
+          break
+        }
+      }
+      assert(moved[key], `${key} never moved the focus to another block.`)
+    }
+    const { from, to } = moved.ArrowRight
+    equal(await walk(to, 'ArrowLeft'), from, 'focus after Right then Left')
+    await page.keyboard.press('Enter')
+    await until(mapNow, (m) => m.title === 'Part', 'Enter to open the Part inspector')
+    equal(await page.getAttribute(`#${from}`, 'aria-pressed'), 'true', 'aria-pressed after Enter')
+    await page.keyboard.press('Escape')
+    await until(mapNow, (m) => m.title === 'Inspector', 'Escape to clear the pick')
+    const width = (m) => Number(m.viewBox.split(' ')[2])
+    const fitted = await mapNow()
+    await page.keyboard.press('+')
+    const closer = await until(mapNow, (m) => width(m) < width(fitted), 'the + key to zoom in')
+    await page.keyboard.press('-')
+    await until(mapNow, (m) => width(m) > width(closer), 'the - key to zoom out')
+    await page.keyboard.press('0')
+    await until(mapNow, (m) => m.viewBox === fitted.viewBox, 'the 0 key to fit the map again')
+    await page.click('.map-toolbar [aria-label="Zoom in"]')
+    await until(mapNow, (m) => width(m) < width(fitted), 'Zoom in to shrink the view')
+    await page.click('.map-toolbar [aria-label^="Fit"]')
+    await until(mapNow, (m) => m.viewBox === fitted.viewBox, 'Fit to restore the view')
+  })
+
+  await demoCheck('Architecture: the Tests toggle adds the tests tier and the tilt changes the scene', async () => {
+    await openArchitecture()
+    const base = await mapNow()
+    await testsButton().click()
+    const withTests = await until(mapNow, (m) => m.tests === true && m.blocks > base.blocks, 'the Tests tier to appear')
+    equal(withTests.blocks, base.blocks + 1, 'blocks after switching Tests on')
+    equal(withTests.blocks, withTests.parts, 'blocks against the parts count with Tests on')
+    equal(withTests.slabs, base.slabs + 1, 'slabs after switching Tests on')
+    await testsButton().click()
+    await until(mapNow, (m) => m.tests === false && m.blocks === base.blocks, 'the Tests tier to disappear again')
+    const shapes = { Tall: base }
+    for (const name of ['Flat', 'Balanced']) {
+      await tiltButton(name).click()
+      shapes[name] = await until(mapNow, (m) => m.tilt.length === 1 && m.tilt[0] === name && m.shape !== base.shape, `the ${name} tilt to redraw the blocks`)
+      equal(shapes[name].blocks, base.blocks, `blocks in the ${name} tilt`)
+    }
+    equal(new Set(Object.values(shapes).map((m) => m.shape)).size, 3, 'distinct block shapes across the three tilts')
+    assert(shapes.Flat.shape !== shapes.Balanced.shape && shapes.Flat.viewBox !== base.viewBox, 'The tilt did not change the view.')
+    await tiltButton('Tall').click()
+    await until(mapNow, (m) => m.shape === base.shape, 'Tall to restore the default scene')
+  })
+
+  await demoCheck('Architecture: the This session lens marks what the demo session changed, from the recorded log', async () => {
+    await openArchitecture()
+    await lensButton('This session').click()
+    const m = await until(mapNow, (s) => s.lens[0] === 'This session' && s.changed.length > 0, 'changed pills on the map')
+    assert(m.changed.every((t) => /^\d+ changed$/.test(t)), `The pills read ${JSON.stringify(m.changed)}.`)
+    const first = await page.evaluate(() => {
+      const tags = [...document.querySelectorAll('.map-svg .map-tags')]
+      const blocks = [...document.querySelectorAll('.map-svg .map-block')]
+      const i = tags.findIndex((t) => t.querySelector('.map-pin[data-kind="change"]'))
+      return blocks[i]?.id ?? ''
+    })
+    assert(first.startsWith('map-block-'), 'No block carries a changed pill.')
+    await page.focus(`#${first}`)
+    await page.keyboard.press('Enter')
+    await until(mapNow, (s) => s.title === 'Part', 'the Part inspector')
+    const section = await page.$eval('section.map-right section.block:has(h3:has-text("In this session"))', (e) => ({ text: e.textContent, recorded: Boolean(e.querySelector('.prov-recorded')) }))
+    assert(section.recorded && /edited/.test(section.text), `The "In this session" section reads "${section.text}".`)
+    await page.click('section.map-right button:has-text("Open in Final changes")')
+    equal(await until(tabNow, (t) => t === 'Final changes', 'the Final changes tab'), 'Final changes', 'tab after Open in Final changes')
+    await page.waitForSelector('.cf-row')
+    await tabButton('Architecture').click()
+    await page.waitForSelector('.map-svg .map-block')
+    equal((await mapNow()).lens[0], 'This session', 'the lens after coming back from Final changes')
+    await lensButton('Overview').click()
+  })
+
+  await demoCheck('Architecture: / searches, ? opens the help with its own section, and typing narrows the lists', async () => {
+    await openArchitecture()
+    await press('?')
+    await page.waitForSelector('dialog[open]')
+    const help = await page.textContent('dialog[open]')
+    assert(/Architecture tab/.test(help) && /Derived/.test(help), 'The help sheet has no Architecture section.')
+    await page.keyboard.press('Escape')
+    await until(dialogOpen, (open) => !open, 'Escape to close the help sheet')
+    const all = await mapRows()
+    assert(all.length > 3, `The Parts list has ${all.length} rows.`)
+    await press('/')
+    equal(await page.evaluate(() => document.activeElement?.id), 'trace-search', 'the focused element after /')
+    assert(/Filter parts, findings and entry points/.test(await page.getAttribute('#trace-search', 'aria-label')), 'The search field is not labelled for the map.')
+    const target = all[1].title
+    await page.keyboard.type(target)
+    const narrowed = await until(mapRows, (r) => r.length < all.length, 'the Parts list to narrow')
+    assert(narrowed.some((r) => r.title === target), `The narrowed list lost "${target}".`)
+    await page.keyboard.press('Escape')
+    await until(mapRows, (r) => r.length === all.length, 'Escape to restore the Parts list')
+    equal(await page.$eval('#trace-search', (e) => e.value), '', 'the search text after Escape')
+  })
+
+  await demoCheck('going from Process to Architecture and back brings the diorama back, and it still plays', async () => {
+    await until(() => page.$$('.stage canvas').then((c) => c.length), (n) => n >= 1, 'the diorama canvas')
+    await tabButton('Architecture').click()
+    await page.waitForSelector('.map-svg .map-block')
+    equal((await page.$$('.stage canvas')).length, 0, 'diorama canvases while the map is open')
+    equal(await slider(), null, 'the replay slider while the map is open')
+    await tabButton('Process').click()
+    await page.waitForSelector('.stage canvas')
+    await until(perf, (p) => p && p.frames > 0 && p.cards > 0, 'the diorama to draw again')
+    await settled()
+    await until(slider, (s) => s?.max === 27, 'the replay slider to come back')
+    await press('Home')
+    equal((await slider()).now, 1, 'position after Home')
+    await press('ArrowRight')
+    equal((await slider()).now, 2, 'position after stepping forward')
+    await page.selectOption('select[aria-label="Playback speed"]', '8')
+    await page.click('button[aria-label="Play"]')
+    await until(slider, (s) => s.now > 2, 'playback to advance after the round trip')
+    await page.click('button[aria-label="Pause"]')
+    await page.waitForSelector('button[aria-label="Play"]')
+    await press('Home')
+    equal((await slider()).now, 1, 'position after Home')
+  })
+
   if (shotPath) {
     await check(`screenshot of the demo at its recorded question -> ${shotPath}`, async () => {
       await resetDemoView()
@@ -805,6 +1163,96 @@ async function run() {
     await until(tabNow, (t) => t === 'Process', 'Open last recorded edit to return to the Process tab')
   })
 
+  console.log('\nThe Architecture tab on a real repository (throw-away Node project)')
+
+  await check('Architecture analyzes the repository a session was run in: parts, an unresolved import, an entry point and a seam', async () => {
+    mkdirSync(archSessionDir, { recursive: true })
+    copyFileSync(fixture, join(archSessionDir, 'events.jsonl'))
+    writeFileSync(
+      join(archSessionDir, 'workspace.yaml'),
+      [
+        `id: ${ARCH_SESSION_ID}`,
+        'name: Architecture fixture',
+        `cwd: ${archRepoDir}`,
+        `git_root: ${archRepoDir}`,
+        'repository: example/arch-fixture',
+        'branch: main',
+        'created_at: 2026-03-04T10:00:00.000Z',
+        'updated_at: 2026-03-04T10:02:28.000Z',
+        ''
+      ].join('\n')
+    )
+    await page.click('.session-button')
+    await page.waitForSelector('dialog[open] .session-row:has-text("Architecture fixture")')
+    await page.click('dialog[open] .session-row:has-text("Architecture fixture")')
+    await until(dialogOpen, (open) => !open, 'the dialog to close')
+    await until(() => page.$eval('.statusbar-source', (e) => e.textContent), (t) => t.includes(ARCH_SESSION_ID), 'the second session to open', 15000)
+    await openArchitecture()
+    const now = await mapNow()
+    const [parts, findings, entries] = await mapCounts()
+    assert(now.blocks > 0, 'The map drew no blocks.')
+    equal(now.blocks, parts, 'blocks against the parts count (this repository has no Tests tier)')
+    equal(await testsButton().count(), 0, 'Tests toggles on a repository without tests')
+    const stats = await page.$eval('p.map-stats', (e) => e.textContent)
+    assert(/files? read/.test(stats), `The stats line reads "${stats}".`)
+    const names = (await mapRows()).map((r) => r.title)
+    assert(
+      names.some((n) => /postgres|^pg$/i.test(n)),
+      `The Parts list reads ${JSON.stringify(names)}, with nothing for the pg dependency.`
+    )
+    await listButton('Findings').click()
+    const found = await until(mapRows, (r) => r.length === findings && r.length > 0, 'the findings list')
+    assert(
+      found.some((r) => /not there/.test(`${r.title} ${r.sub}`)),
+      `The findings read ${JSON.stringify(found.map((r) => r.title))}, with no unresolved import.`
+    )
+    await listButton('Entries').click()
+    const entryRows = await until(mapRows, (r) => r.length === entries && r.length > 0, 'the entry points list')
+    assert(
+      entryRows.some((r) => /Dockerfile/.test(r.sub)),
+      `The entry points read ${JSON.stringify(entryRows)}, with no Dockerfile.`
+    )
+    const seams = await page.$$eval('section.map-right ul.map-links .map-link-main', (l) => l.map((x) => x.textContent.trim()))
+    assert(seams.some((s) => /GET \/api\/items/.test(s)), `The seams read ${JSON.stringify(seams)}, without GET /api/items.`)
+    await listButton('Parts').click()
+    const pg = (await mapRows()).find((r) => /postgres|^pg$/i.test(r.title))
+    await page.click(`section.map-left .map-row:has-text("${pg.title}")`)
+    await until(mapNow, (m) => m.title === 'Part', 'the Part inspector for the database')
+    await page.click('section.map-right .map-back')
+  })
+
+  await check('Architecture can analyze again and read the main branch, with no change to the repository', async () => {
+    await openArchitecture()
+    const before = await mapNow()
+    await page.click('section.map-left button:has-text("Analyze again")')
+    await sleep(250)
+    await until(() => page.$eval('section.map-left .map-body', (e) => e.getAttribute('aria-busy')), (busy) => busy === 'false', 'the analysis to finish')
+    equal((await mapNow()).blocks, before.blocks, 'blocks after analyzing again')
+    const ref = await page.$$eval('section.map-left .map-source select option', (o) => o.map((x) => ({ value: x.value, text: x.textContent.trim() })).find((x) => /^main\b/.test(x.text)) ?? null)
+    assert(ref, 'The Read menu has no entry for the main branch.')
+    await page.selectOption('section.map-left .map-source select', ref.value)
+    await sleep(250)
+    await until(() => page.$eval('section.map-left .map-body', (e) => e.getAttribute('aria-busy')), (busy) => busy === 'false', 'the main branch to be analyzed')
+    await until(() => page.$eval('section.map-left .map-source select', (e) => e.value), (v) => v === ref.value, 'the Read menu to show main')
+    equal((await mapNow()).blocks, before.blocks, 'blocks when reading the main branch')
+    await page.selectOption('section.map-left .map-source select', { index: 0 })
+    await sleep(250)
+    await until(() => page.$eval('section.map-left .map-body', (e) => e.getAttribute('aria-busy')), (busy) => busy === 'false', 'the working tree to be analyzed again')
+    equal((await mapNow()).blocks, before.blocks, 'blocks after reading the working tree again')
+  })
+
+  await check('Architecture only read the repository: clean status, same HEAD, same files, same index, no lock', async () => {
+    const after = treeOf(archRepoDir)
+    expectAll([
+      [`git status is not clean: ${JSON.stringify(after.status)}`, after.status === ''],
+      ['HEAD moved', after.head === archBefore.head],
+      ['a branch or tag changed', after.refs === archBefore.refs],
+      ['a file or folder was added, removed or resized (the .git folder included)', JSON.stringify(after.listing) === JSON.stringify(archBefore.listing)],
+      ['the Git index changed', after.index === archBefore.index],
+      ['a Git lock file is left behind', !existsSync(join(archRepoDir, '.git', 'index.lock'))]
+    ])
+  })
+
   await check('opening a file by path works, and a repository that is gone can be chosen by hand', async () => {
     await page.click('.session-button')
     await page.waitForSelector('dialog[open]')
@@ -835,7 +1283,7 @@ async function run() {
 
   // Last on purpose. The app cancels the navigation below, but Playwright then waits for a navigation that never
   // commits and would stall every later click, so nothing after this check talks to the page except in-page calls.
-  await check('the renderer has no Node, no network, no navigation and only the twelve bridge calls', async () => {
+  await check('the renderer has no Node, no network, no navigation and only the thirteen bridge calls', async () => {
     expectBlocked = true
     try {
       const r = await page.evaluate(async () => {
@@ -870,7 +1318,7 @@ async function run() {
           answered
         }
       })
-      const expected = ['compare', 'fileContent', 'fileDiff', 'getEvidence', 'listSessions', 'loadSession', 'onLoadProgress', 'pickEventsFile', 'pickRepo', 'platform', 'releaseSession', 'repoForSession']
+      const expected = ['analyzeCodebase', 'compare', 'fileContent', 'fileDiff', 'getEvidence', 'listSessions', 'loadSession', 'onLoadProgress', 'pickEventsFile', 'pickRepo', 'platform', 'releaseSession', 'repoForSession']
       expectAll([
         [`require is ${r.require}`, r.require === 'undefined'],
         [`process is ${r.process}`, r.process === 'undefined'],

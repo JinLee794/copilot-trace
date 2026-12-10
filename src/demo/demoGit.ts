@@ -2,10 +2,11 @@
 // repository. The change set is computed from the same before/after texts the demo log edits.
 import type { ApiResult, TraceApi } from '../core/api'
 import { diffStats, makeFileDiff } from '../core/diff'
-import type { ChangedFile, ChangeSet, FileContent, FileDiff, RepoInfo } from '../core/gitTypes'
+import { WORKTREE_HEAD, type ChangedFile, type ChangeSet, type FileContent, type FileDiff, type RepoInfo } from '../core/gitTypes'
 import { DEMO_SOURCES } from './buildDemo'
+import { demoSnapshot } from './demoCodebase'
 
-export type GitApi = Pick<TraceApi, 'repoForSession' | 'pickRepo' | 'compare' | 'fileDiff' | 'fileContent'>
+export type GitApi = Pick<TraceApi, 'repoForSession' | 'pickRepo' | 'compare' | 'fileDiff' | 'fileContent' | 'analyzeCodebase'>
 
 const BASE = 'main'
 const HEAD = 'session-refresh'
@@ -81,5 +82,13 @@ export const demoGit: GitApi = {
     if (!file) return fail('unknown-file', 'That file is not part of the demo change set.')
     const text = side === 'base' ? file.before : file.after
     return { ok: true, value: { path, side, exists: side === 'head' || file.before !== '', binary: false, truncated: false, text } }
+  },
+  async analyzeCodebase(token, source) {
+    if (token !== DEMO_REPO.token) return fail('unknown-repo', 'That repository is not part of the demo.')
+    const state = source === BASE ? 'before' : source === HEAD || source === WORKTREE_HEAD ? 'after' : null
+    if (!state) return fail('bad-ref', `The demo only knows ${BASE}, ${HEAD} and its working tree.`)
+    // Loaded on demand: the analyzer is only needed once someone opens the Architecture tab.
+    const { analyzeCodebase } = await import('../core/arch/analyze')
+    return { ok: true, value: analyzeCodebase(demoSnapshot(state)) }
   }
 }

@@ -31,6 +31,7 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g, '[secret: slack token]'],
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[secret: jwt]'],
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/gi, '$1 [secret]'],
+  [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/:@"'<>]+:[^\s/@"'<>]+@/gi, '$1[secret]@'],
   [/\b(AccountKey|SharedAccessKey|Password|Pwd)=([^;\s"']{6,})/gi, '$1=[secret]'],
   [
     /\b((?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|secret|password|passwd|token)\b["']?\s*[:=]\s*["']?)([^\s"',;)}\]]{8,})/gi,

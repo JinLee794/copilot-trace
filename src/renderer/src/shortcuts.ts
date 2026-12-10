@@ -11,6 +11,8 @@ export function installShortcuts(): () => void {
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
     if (typingTarget(e.target) || getState().dialog) return
+    // The Architecture tab has no timeline: playback keys do nothing there, and the map handles its own arrows and zoom.
+    if (getState().tab === 'map' && e.key !== '/' && e.key !== '?') return
     const target = e.target instanceof Element ? e.target : null
 
     const run = (fn: () => void): void => {

@@ -8,7 +8,7 @@ TRACE helps people understand what happened during a GitHub Copilot session by m
 
 ## Primary job
 
-When reviewing a long session, a person needs to move quickly between prompts, replies, tool activity, skill invocations, user-input waits, errors, retries and file changes; inspect the records behind a timeline step; and compare the final repository changes without inventing causal links.
+When reviewing a long session, a person needs to move quickly between prompts, replies, tool activity, skill invocations, user-input waits, errors, retries and file changes; inspect the records behind a timeline step; and compare the final repository changes without inventing causal links. When they do not know the codebase the session worked in, they also need to see its shape: which parts feed which, how the front end reaches the back end, where it starts, what the infrastructure around it is, and where the session's files sit in that picture.
 
 ## Intended user
 
@@ -19,7 +19,7 @@ Developers and reviewers who want to inspect a Copilot session stored on their o
 1. **Evidence before inference.** Distinguish recorded facts from derived relationships and heuristics. Keep source references reachable.
 2. **Local-first and read-only.** Session logs and repositories remain unchanged. The application does not send local content to a service.
 3. **No hidden-thought reconstruction.** Show public messages and actions only. Never display reasoning fields or treat silence as evidence of thought.
-4. **Review the work, not an invented score.** Surface actual base/head and working-tree changes; do not make unsupported claims about attribution, risk or validation.
+4. **Review the work, not an invented score.** Surface actual base/head and working-tree changes; do not make unsupported claims about attribution, risk or validation. The architecture map follows the same rule: its findings are structural observations with the lines behind them, never a health or quality score.
 5. **Make time and questions tangible.** Keep playback, seeking and recorded pauses synchronized across the scene, timeline and inspector.
 6. **Keep the demo honest.** First launch uses visibly fictional data; synthetic examples are not presented as imported user history.
 
@@ -28,8 +28,9 @@ Developers and reviewers who want to inspect a Copilot session stored on their o
 - Electron desktop shell with a fictional first-launch demo and read-only local `events.jsonl` discovery/open flows.
 - Searchable, filterable, replayable process view with a 2.5D paper diorama, flat-list alternative, event inspector and sanitized evidence.
 - Read-only Git base/head and working-tree comparison for a selected repository.
+- A read-only **Architecture** map of the selected repository: a static analysis that shows which parts feed which, where the front end meets the back end, the entry points, how the infrastructure files fit around the code, and where the structure looks wrong. It can overlay what a session read, edited or failed on.
 - Import diagnostics and recorded/derived/heuristic provenance labels.
 
 ## Not in scope
 
-Cloud ingestion, an LLM summary layer, execution of commands from a session, hidden chain-of-thought, write access to session logs or repositories, fabricated historical snapshots, and unsupported risk or coverage scores.
+Cloud ingestion, an LLM summary layer, execution of commands from a session, hidden chain-of-thought, write access to session logs or repositories, fabricated historical snapshots, and unsupported risk or coverage scores. For Architecture also: running, building or installing anything from the analyzed repository, runtime tracing, live infrastructure inspection, and quality, risk or "health" scores for a codebase.

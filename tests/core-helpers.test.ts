@@ -166,6 +166,13 @@ describe('sanitising', () => {
     expect(redactText(text)).toBe(text)
   })
 
+  it('masks a password carried in a URL and keeps the rest of the address', () => {
+    expect(redactText('postgres://admin:pw0rd-xyz@db.internal:5432/app')).toBe('postgres://[secret]@db.internal:5432/app')
+    expect(redactText('see https://user:p4ss@api.example.com/x')).toBe('see https://[secret]@api.example.com/x')
+    const plain = 'visit https://example.com:8443/path and mailto:me@example.com or git@github.com:a/b.git'
+    expect(redactText(plain)).toBe(plain)
+  })
+
   it('withholds reasoning keys anywhere in a record and counts them', () => {
     const { value, stats } = sanitizeRecord({ type: 'assistant.message', data: { content: 'hi', reasoningText: 'secret thoughts', nested: { reasoningOpaque: 'blob', ok: 1 }, list: [{ thinking: 'x', encryptedContent: 'y' }] } })
     expect(JSON.stringify(value)).not.toMatch(/secret thoughts|blob/)

@@ -597,4 +597,13 @@
   .transport-tools {
     margin-left: auto;
   }
+
+  /* Three tabs and the search field share the top bar; the field is the part that can give. */
+  .tabs button {
+    padding: 0 10px;
+  }
+
+  .search {
+    min-width: 120px;
+  }
 }

@@ -1,0 +1,818 @@
+/* The Architecture tab: a paper-craft 2.5D map on the same ivory card as the diorama, with the parts list on the left and the inspector on the right. */
+
+.map-stage {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Controls */
+
+.map-toolbar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px 2px;
+}
+
+.map-toolbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.map-toolbar .segmented,
+.map-zoom,
+.chip-toggle,
+.map-trace {
+  box-shadow: 0 4px 16px rgba(4, 7, 18, 0.22);
+}
+
+.map-zoom {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(21, 27, 51, 0.94);
+}
+
+.map-zoom .icon-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  color: var(--text);
+}
+
+.chip-toggle {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  background: rgba(21, 27, 51, 0.94);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chip-toggle:hover {
+  color: var(--text);
+}
+
+.chip-toggle[aria-pressed='true'] {
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(185, 180, 245, 0.6);
+}
+
+.map-trace {
+  gap: 8px;
+  height: 32px;
+  border-color: transparent;
+  background: rgba(21, 27, 51, 0.94);
+  color: var(--text);
+}
+
+.map-lens-note {
+  position: relative;
+  z-index: 2;
+  max-width: 96ch;
+  padding: 6px 14px 4px;
+  color: var(--st-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* The scene */
+
+.map-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  cursor: grab;
+}
+
+.map-canvas:active {
+  cursor: grabbing;
+}
+
+.map-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  font-family: var(--font);
+  touch-action: none;
+  user-select: none;
+}
+
+.map-svg:focus {
+  outline: none;
+}
+
+.map-slab polygon {
+  fill: var(--slab, rgba(42, 47, 69, 0.06));
+  stroke: var(--slab-line, rgba(42, 47, 69, 0.3));
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+
+.map-slab-title {
+  fill: var(--charcoal);
+  font-size: calc(12.5px * var(--ts, 1));
+  font-weight: 700;
+}
+
+.map-slab-sub {
+  fill: var(--st-muted);
+  font-size: calc(10.5px * var(--ts, 1));
+  font-weight: 500;
+}
+
+[data-tier='interface'] {
+  --top: #e6e3fb;
+  --front: #c9c4f4;
+  --side: #a49cea;
+  --slab: rgba(143, 134, 238, 0.14);
+  --slab-line: rgba(111, 100, 214, 0.5);
+}
+
+[data-tier='bridge'] {
+  --top: #d3defc;
+  --front: #b3c6f8;
+  --side: #8aa5ee;
+  --slab: rgba(127, 156, 245, 0.15);
+  --slab-line: rgba(80, 112, 214, 0.5);
+}
+
+[data-tier='services'] {
+  --top: #dcedde;
+  --front: #bddcc1;
+  --side: #98c09f;
+  --slab: rgba(156, 197, 161, 0.2);
+  --slab-line: rgba(84, 140, 94, 0.5);
+}
+
+[data-tier='shared'] {
+  --top: #f4ebd0;
+  --front: #e6d8b0;
+  --side: #c9b88a;
+  --slab: rgba(201, 184, 138, 0.2);
+  --slab-line: rgba(150, 128, 70, 0.5);
+}
+
+[data-tier='data'] {
+  --top: #fde8bb;
+  --front: #f6d28d;
+  --side: #dcb35f;
+  --slab: rgba(242, 184, 75, 0.15);
+  --slab-line: rgba(190, 132, 20, 0.5);
+}
+
+[data-tier='infra'] {
+  --top: #d8deec;
+  --front: #bcc6dc;
+  --side: #97a4c4;
+  --slab: rgba(151, 164, 196, 0.2);
+  --slab-line: rgba(90, 106, 150, 0.5);
+}
+
+[data-tier='quality'] {
+  --top: #e8e9f2;
+  --front: #d4d6e6;
+  --side: #b0b3cc;
+  --slab: rgba(176, 179, 204, 0.16);
+  --slab-line: rgba(100, 104, 140, 0.4);
+}
+
+/* Blocks */
+
+.map-block {
+  cursor: pointer;
+  filter: drop-shadow(0 3px 2px rgba(42, 47, 69, 0.2));
+  transition: opacity 0.15s;
+}
+
+.map-block:focus {
+  outline: none;
+}
+
+.face {
+  stroke: rgba(42, 47, 69, 0.45);
+  stroke-width: 1;
+  stroke-linejoin: round;
+  transition: fill 0.15s;
+}
+
+.face-top {
+  fill: var(--top);
+}
+
+.face-front {
+  fill: var(--front);
+}
+
+.face-side {
+  fill: var(--side);
+}
+
+.map-block:hover .face-top,
+.map-block[data-selected] .face-top {
+  fill: color-mix(in srgb, var(--top) 70%, white);
+}
+
+.map-block[data-selected] .face,
+.map-block:focus-visible .face {
+  stroke: var(--indigo-ink);
+  stroke-width: 2.5;
+}
+
+/* Something outside the repository is drawn with a dashed outline, so it is not read as part of the code. */
+.map-block[data-kind='external'] .face {
+  stroke-dasharray: 5 3;
+}
+
+.map-block[data-dim],
+.map-tags[data-dim] {
+  opacity: 0.3;
+}
+
+/* The "This session" lens: parts the session edited are lifted in lavender, parts it only read in blue, the rest fade back. */
+.map-block[data-act='edit'] .face-top {
+  fill: #b9b4f5;
+}
+
+.map-block[data-act='edit'] .face-front {
+  fill: #a29bf0;
+}
+
+.map-block[data-act='read'] .face-top {
+  fill: #c5d3fb;
+}
+
+.map-block[data-act='none'],
+.map-tags[data-act='none'] {
+  opacity: 0.5;
+}
+
+.map-block[data-fail] .face {
+  stroke: #d1493a;
+  stroke-width: 2.5;
+}
+
+.map-name {
+  fill: var(--charcoal);
+  font-size: calc(12px * var(--ts, 1));
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.map-stat {
+  fill: var(--charcoal);
+  font-size: calc(10.5px * var(--ts, 1));
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.map-tags {
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+/* Pins */
+
+.map-pin circle {
+  stroke: var(--charcoal);
+  stroke-width: 1;
+}
+
+.map-pin text {
+  fill: var(--charcoal);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.map-pin[data-kind='finding'] circle {
+  fill: #f6e3a1;
+}
+
+.map-pin[data-kind='finding'][data-warn] circle {
+  fill: #ef7a6b;
+}
+
+.map-pin[data-kind='entry'] circle {
+  fill: var(--indigo-ink);
+  stroke: var(--ivory);
+}
+
+.map-pin[data-kind='entry'] path {
+  fill: var(--ivory);
+}
+
+.map-pin[data-kind='change'] rect {
+  fill: var(--indigo-ink);
+}
+
+.map-pin[data-kind='change'] text {
+  fill: var(--ivory);
+}
+
+/* Connections */
+
+.map-edge {
+  --ec: #5b6080;
+  --dash: none;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.map-edge[data-kind='ipc'] {
+  --ec: #4a4390;
+  --dash: 8 4;
+}
+
+.map-edge[data-kind='http'] {
+  --ec: #a8650d;
+  --dash: 8 3 2 3;
+}
+
+.map-edge[data-kind='expose'] {
+  --ec: #2f7a49;
+  --dash: 1 5;
+}
+
+.map-edge[data-kind='socket'] {
+  --ec: #8a3fb8;
+  --dash: 3 3;
+}
+
+.map-edge[data-kind='data'] {
+  --ec: #b9550f;
+}
+
+.map-edge:is([data-kind='builds'], [data-kind='runs'], [data-kind='deploys']) {
+  --ec: #3f6590;
+  --dash: 10 3;
+}
+
+.map-edge[data-kind='needs'] {
+  --ec: #3f6590;
+  --dash: 1 5;
+}
+
+.map-edge[data-kind='tests'] {
+  --ec: #7d829f;
+  --dash: 1 5;
+}
+
+.map-edge[data-type-only] {
+  --dash: 2 5;
+}
+
+.map-edge[data-warn] {
+  --ec: #c8392a;
+}
+
+.edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+}
+
+.edge-line {
+  fill: none;
+  stroke: var(--ec);
+  stroke-dasharray: var(--dash);
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+.edge-head {
+  fill: var(--ec);
+  opacity: 0.9;
+}
+
+.map-edge:hover .edge-line,
+.map-edge[data-selected] .edge-line {
+  opacity: 1;
+  filter: drop-shadow(0 0 3px var(--ec));
+}
+
+.map-edge[data-dim] {
+  opacity: 0.12;
+}
+
+/* A legend swatch is a bare line carrying the same variables. */
+line.map-edge {
+  stroke: var(--ec);
+  stroke-dasharray: var(--dash);
+  stroke-linecap: round;
+  stroke-width: 2;
+  cursor: default;
+}
+
+.edge-label {
+  fill: var(--charcoal);
+  font-size: 11px;
+  font-weight: 650;
+  paint-order: stroke;
+  stroke: var(--ivory);
+  stroke-linejoin: round;
+  stroke-width: 4px;
+  pointer-events: none;
+}
+
+/* Legend and notices over the scene */
+
+.map-legend {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  max-width: 290px;
+  border: 1px solid rgba(42, 47, 69, 0.2);
+  border-radius: 10px;
+  background: rgba(251, 246, 234, 0.94);
+  box-shadow: 0 4px 16px rgba(4, 7, 18, 0.18);
+  color: var(--charcoal);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.map-legend summary {
+  padding: 6px 10px;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.map-legend-body {
+  display: grid;
+  gap: 8px;
+  padding: 0 10px 10px;
+}
+
+.map-legend-edges {
+  display: grid;
+  gap: 3px;
+  list-style: none;
+}
+
+.map-legend-edges li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-key {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--charcoal);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.map-key-finding {
+  background: #ef7a6b;
+}
+
+.map-key-entry {
+  background: var(--indigo-ink);
+  color: var(--ivory);
+}
+
+.map-busy {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  max-width: min(420px, 70%);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(21, 27, 51, 0.94);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.map-failed {
+  border: 1px solid rgba(239, 122, 107, 0.6);
+  border-radius: 10px;
+  color: #ffbcb2;
+}
+
+/* Left panel */
+
+.map-left {
+  border-right: 1px solid var(--line-soft);
+  grid-area: left;
+}
+
+.map-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding-top: 12px;
+}
+
+.map-body > :not(.map-list) {
+  flex-shrink: 0;
+  margin-right: 14px;
+  margin-left: 14px;
+}
+
+.map-source {
+  display: grid;
+  gap: 6px;
+}
+
+.map-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+}
+
+.map-stats {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.map-stats strong {
+  color: var(--text);
+}
+
+.map-lists button {
+  padding: 0 8px;
+}
+
+.map-count {
+  color: var(--faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--line-soft);
+}
+
+.map-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 14px 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.map-group-head span {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.map-rows {
+  display: grid;
+  list-style: none;
+}
+
+.map-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 14px;
+  text-align: left;
+}
+
+.map-row:hover {
+  background: rgba(185, 180, 245, 0.07);
+}
+
+.map-row[aria-pressed='true'] {
+  background: var(--ink-3);
+  box-shadow: inset 3px 0 0 var(--lavender);
+}
+
+.map-row-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+}
+
+.map-row-title {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-row-sub {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-badge {
+  flex-shrink: 0;
+  min-width: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.map-badge[data-warn] {
+  border-color: rgba(239, 122, 107, 0.65);
+  background: rgba(239, 122, 107, 0.1);
+  color: #ffbcb2;
+}
+
+/* The mark does not rely on the colour: a warning count always carries a "!". */
+.map-badge:not(.map-level)[data-warn]::before {
+  content: '! ';
+}
+
+.map-foot {
+  padding-top: 8px;
+  padding-bottom: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.map-foot ul {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding-left: 16px;
+}
+
+/* Inspector */
+
+.map-back {
+  font-size: 12px;
+}
+
+.map-pills {
+  margin-top: 8px;
+}
+
+.map-links {
+  display: grid;
+  gap: 1px;
+  list-style: none;
+}
+
+.map-link {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+.map-link:hover {
+  background: rgba(185, 180, 245, 0.08);
+}
+
+.map-link[aria-pressed='true'] {
+  background: var(--ink-3);
+}
+
+.map-link-main {
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.map-link-sub {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.map-mono,
+.map-file code,
+.map-evidence code {
+  font-family: var(--mono);
+}
+
+.map-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.map-file code {
+  flex: 1 1 100%;
+  min-width: 0;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.map-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.map-facts dt {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.map-facts dd {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.map-bullets {
+  display: grid;
+  gap: 4px;
+  padding-left: 16px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.map-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.map-defs {
+  display: grid;
+  gap: 8px;
+}
+
+.map-defs dt {
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.map-defs dd {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.map-evidence {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+}
+
+.map-evidence li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.map-ev-where {
+  min-width: 0;
+  color: var(--lavender);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.map-ev-role {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.map-ev-text {
+  flex: 1 1 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--ink-1);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre;
+}

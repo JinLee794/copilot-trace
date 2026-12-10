@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { formatDateTime } from '@core/format'
 import { openChanges, updateFilters } from '../actions'
 import { native } from '../bridge'
+import { openMap, setMapQuery } from '../mapActions'
 import { setState, useTrace, type MotionSetting } from '../store'
 import { Glyph, HeadMark } from './glyphs'
 import { useDismiss } from './hooks'
@@ -14,9 +15,10 @@ const MOTION: ReadonlyArray<{ id: MotionSetting; label: string }> = [
 
 function SearchField(): ReactElement {
   const tab = useTrace((s) => s.tab)
-  const stored = useTrace((s) => (s.tab === 'changes' ? s.changesQuery : s.filters.query))
+  const stored = useTrace((s) => (s.tab === 'changes' ? s.changesQuery : s.tab === 'map' ? s.archMap.query : s.filters.query))
   const [draft, setDraft] = useState(stored)
   const input = useRef<HTMLInputElement | null>(null)
+  const label = tab === 'changes' ? 'Filter changed files' : tab === 'map' ? 'Filter parts, findings and entry points' : 'Search steps, files and commands'
 
   // A reset or a new session changes the stored value from outside; keep the box in step with it.
   useEffect(() => setDraft(stored), [stored])
@@ -24,7 +26,9 @@ function SearchField(): ReactElement {
   useEffect(() => {
     if (draft === stored) return
     const timer = window.setTimeout(() => {
-      if (useTrace.getState().tab === 'changes') setState({ changesQuery: draft })
+      const current = useTrace.getState().tab
+      if (current === 'changes') setState({ changesQuery: draft })
+      else if (current === 'map') setMapQuery(draft)
       else updateFilters({ query: draft })
     }, 140)
     return () => window.clearTimeout(timer)
@@ -38,8 +42,8 @@ function SearchField(): ReactElement {
         id="trace-search"
         type="search"
         value={draft}
-        placeholder={tab === 'changes' ? 'Filter changed files' : 'Search steps, files and commands'}
-        aria-label={tab === 'changes' ? 'Filter changed files' : 'Search steps, files and commands'}
+        placeholder={label}
+        aria-label={label}
         spellCheck={false}
         autoComplete="off"
         onChange={(e) => setDraft(e.target.value)}
@@ -139,6 +143,9 @@ export function TopBar(): ReactElement {
         </button>
         <button type="button" aria-current={tab === 'changes' ? 'page' : undefined} onClick={() => void openChanges()}>
           Final changes
+        </button>
+        <button type="button" aria-current={tab === 'map' ? 'page' : undefined} onClick={() => void openMap()}>
+          Architecture
         </button>
       </nav>
       <div className="topbar-tools">

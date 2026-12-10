@@ -9,13 +9,16 @@
 // the working tree with the index, and no flag disables that, so every driver the configuration defines (from
 // any scope) is switched off with `-c filter.<name>.*=` overrides (see FilterGuard). If that cannot be done
 // safely, commands that could reach a filter are refused instead.
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants as fsConstants } from 'node:fs'
 import { lstat, open, realpath, stat } from 'node:fs/promises'
 import { devNull } from 'node:os'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
+import { isIgnoredPath } from '../core/arch/inventory'
+import { planReads, type ReadCandidate } from '../core/arch/readPlan'
+import { LIMITS, type AnalyzeInput, type InputFile } from '../core/arch/types'
 import { countLines, parseUnifiedDiff, synthesizeAddedDiff } from '../core/gitDiff'
 import type { ChangedFile, ChangeSet, ChangeStatus, FileContent, FileDiff, RefInfo, RepoInfo } from '../core/gitTypes'
 import { WORKTREE_HEAD } from '../core/gitTypes'
@@ -73,8 +76,16 @@ const UNTRACKED_READ_CONCURRENCY = 12
 const FILTER_SCAN_BYTES = 256 * 1024
 const MAX_FILTER_DRIVERS = 32
 
+// Reading a whole repository for the architecture map.
+const SNAPSHOT_LIST_BYTES = 24 * 1024 * 1024
+const SNAPSHOT_TIMEOUT_MS = 60_000
+const SNAPSHOT_BATCH = 96
+const MAX_SNAPSHOT_PATHS = 60_000
+
 const REF_PATTERN = /^[A-Za-z0-9._/@+~^:-]{1,200}$/
 const SHA_PATTERN = /^[0-9a-f]{40,64}$/
+/** One `git ls-tree -r -l -z` record: mode, type, object id, size (padded, `-` for a submodule), a tab, then the path. */
+const TREE_ENTRY = /^(\d{6}) (\w+) ([0-9a-f]{40,64}) +(\d+|-)\t([\s\S]+)$/
 const REF_FORMAT = '%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)'
 
 // Driver names reach git as `-c filter.<name>.<variable>=`. Git splits that at the first `=` and accepts
@@ -92,6 +103,7 @@ type GitSubcommand =
   | 'merge-base'
   | 'diff'
   | 'ls-files'
+  | 'ls-tree'
   | 'cat-file'
   | 'config'
 
@@ -213,6 +225,27 @@ type WorktreeFile =
   | { kind: 'symlink' }
   | { kind: 'other' }
   | { kind: 'file'; bytes: Buffer; size: number }
+
+interface SnapshotEntry {
+  path: string
+  /** Bytes, when the listing says (a commit does; the working tree does not). */
+  size: number | null
+  /** Object id of the blob, for a commit. */
+  blob: string | null
+}
+
+interface SnapshotListing {
+  entries: SnapshotEntry[]
+  truncated: boolean
+}
+
+interface SnapshotRead {
+  /** Null when the file is binary, too large or not a regular file. */
+  text: string | null
+  size: number
+  /** Listed by the index but gone from disk. */
+  missing?: boolean
+}
 
 export class GitService {
   private readonly gitBinary: string
@@ -436,6 +469,205 @@ export class GitService {
   }
 
   /**
+   * Everything the architecture map needs from one repository: the list of files and the text of those worth reading.
+   * `source` is WORKTREE_HEAD for the working tree (tracked files plus untracked files that are not ignored) or a ref.
+   * Nothing is written and no program can run: committed files come from `cat-file --batch`, which applies no content
+   * filter, and working-tree files from `readWorktreeFile`, which refuses links and anything outside the repository.
+   */
+  async snapshot(repoToken: string, source: string): Promise<AnalyzeInput> {
+    const repo = typeof repoToken === 'string' ? this.repos.get(repoToken) : undefined
+    if (repo === undefined) throw new GitError('unknown-token', 'Unknown repository handle')
+    const worktree = source === WORKTREE_HEAD
+    if (!worktree) assertValidRef(source, 'head')
+
+    // Neither listing command compares the working tree with the index, so a filter that could not be switched off
+    // does not stop this read the way it stops a diff.
+    const scope: RepoScope = { cwd: repo.root, guard: await this.refreshFilters(repo) }
+    const sha = await this.resolveCommit(scope, worktree ? 'HEAD' : source, 'head')
+    const listed = worktree ? await this.listWorktree(scope) : await this.listTree(scope, sha)
+
+    const notes: string[] = []
+    if (listed.truncated) notes.push('The file list was cut short, so the map covers only part of the repository.')
+    let ignored = 0
+    let entries = listed.entries.filter((entry) => {
+      if (!isSafeRepoPath(entry.path)) return false
+      if (isIgnoredPath(entry.path)) {
+        ignored++
+        return false
+      }
+      return true
+    })
+    if (ignored > 0) notes.push(`${count(ignored, 'file')} in dependency, build-output or generated folders ${ignored === 1 ? 'was' : 'were'} skipped.`)
+    entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+    if (entries.length > MAX_SNAPSHOT_PATHS) {
+      notes.push(`Only the first ${MAX_SNAPSHOT_PATHS.toLocaleString('en-US')} of ${entries.length.toLocaleString('en-US')} paths were analyzed.`)
+      entries = entries.slice(0, MAX_SNAPSHOT_PATHS)
+    }
+
+    const plan = planReads(entries.map((entry) => ({ path: entry.path, size: entry.size })))
+    const byPath = new Map(entries.map((entry) => [entry.path, entry]))
+    const texts = worktree
+      ? await this.readWorktreeTexts(repo.root, plan.read)
+      : await this.readBlobTexts(scope, plan.read, byPath)
+
+    let overLimit = plan.overLimit
+    for (const c of plan.read) if (!texts.has(c.path)) overLimit++
+    if (plan.tooLarge > 0) notes.push(`${count(plan.tooLarge, 'source file')} over ${LIMITS.maxFileBytes / 1024} KB ${plan.tooLarge === 1 ? 'was' : 'were'} not read.`)
+    if (overLimit > 0) notes.push(`Read limits were reached: ${count(overLimit, 'file')} ${overLimit === 1 ? 'was' : 'were'} listed but not read, the deepest folders first.`)
+
+    const files: InputFile[] = []
+    for (const entry of entries) {
+      const read = texts.get(entry.path)
+      if (read?.missing) continue
+      files.push({ path: entry.path, size: read?.size ?? entry.size ?? 0, text: read?.text ?? null })
+    }
+    return { repoName: basename(repo.root) || repo.root, ref: worktree ? WORKTREE_HEAD : source, files, notes }
+  }
+
+  private async listWorktree(scope: RepoScope): Promise<SnapshotListing> {
+    const result = await this.run('ls-files', ['-z', '--cached', '--others', '--exclude-standard'], {
+      ...scope,
+      maxBuffer: SNAPSHOT_LIST_BYTES,
+      allowTruncate: true
+    })
+    const records = result.stdout.toString('utf8').split('\0')
+    records.pop()
+    const seen = new Set<string>()
+    const entries: SnapshotEntry[] = []
+    for (const path of records) {
+      // Entries ending in "/" are nested repositories, which have no files here.
+      if (path === '' || path.endsWith('/') || seen.has(path)) continue
+      seen.add(path)
+      entries.push({ path, size: null, blob: null })
+    }
+    return { entries, truncated: result.truncated }
+  }
+
+  private async listTree(scope: RepoScope, sha: string): Promise<SnapshotListing> {
+    const result = await this.run('ls-tree', ['-r', '-l', '-z', sha], {
+      ...scope,
+      treeOnly: true,
+      maxBuffer: SNAPSHOT_LIST_BYTES,
+      allowTruncate: true
+    })
+    const records = result.stdout.toString('utf8').split('\0')
+    records.pop()
+    const entries: SnapshotEntry[] = []
+    for (const record of records) {
+      const match = TREE_ENTRY.exec(record)
+      // Symbolic links (120000) and submodules (160000) hold no file text.
+      if (match === null || match[2] !== 'blob' || match[1] === '120000') continue
+      entries.push({ path: match[5], size: Number(match[4]), blob: match[3] })
+    }
+    return { entries, truncated: result.truncated }
+  }
+
+  private async readWorktreeTexts(root: string, wanted: readonly ReadCandidate[]): Promise<Map<string, SnapshotRead>> {
+    const out = new Map<string, SnapshotRead>()
+    let bytes = 0
+    for (let start = 0; start < wanted.length && bytes < LIMITS.maxReadBytes; start += SNAPSHOT_BATCH) {
+      const batch = wanted.slice(start, start + SNAPSHOT_BATCH)
+      const reads = await mapWithLimit(batch, UNTRACKED_READ_CONCURRENCY, (c) => readWorktreeFile(root, c.path, c.limit))
+      batch.forEach((c, i) => {
+        const read = reads[i]
+        if (read.kind === 'missing') out.set(c.path, { text: null, size: 0, missing: true })
+        else if (read.kind !== 'file') out.set(c.path, { text: null, size: 0 })
+        else {
+          bytes += read.bytes.length
+          const usable = read.size <= c.limit && !looksBinary(read.bytes)
+          out.set(c.path, { text: usable ? decodeUtf8(read.bytes, false) : null, size: read.size })
+        }
+      })
+    }
+    return out
+  }
+
+  private async readBlobTexts(
+    scope: RepoScope,
+    wanted: readonly ReadCandidate[],
+    entries: ReadonlyMap<string, SnapshotEntry>
+  ): Promise<Map<string, SnapshotRead>> {
+    const ids = [...new Set(wanted.map((c) => entries.get(c.path)?.blob).filter((id): id is string => typeof id === 'string'))]
+    const blobs = await this.readBlobs(scope, ids)
+    const out = new Map<string, SnapshotRead>()
+    for (const c of wanted) {
+      const entry = entries.get(c.path)
+      const bytes = entry?.blob ? blobs.get(entry.blob) : undefined
+      if (bytes === undefined) continue
+      out.set(c.path, { text: bytes === null || looksBinary(bytes) ? null : decodeUtf8(bytes, false), size: entry?.size ?? 0 })
+    }
+    return out
+  }
+
+  /**
+   * Reads many blobs with one `cat-file --batch` process. Requests and replies are in the same order, and a reply that
+   * does not match its request ends the parse, so a desynchronised stream cannot attach content to the wrong file.
+   */
+  private readBlobs(scope: RepoScope, ids: readonly string[]): Promise<Map<string, Buffer | null>> {
+    const out = new Map<string, Buffer | null>()
+    if (ids.length === 0) return Promise.resolve(out)
+    const args = [...SAFE_GIT_ARGS, ...(scope.guard.ok ? scope.guard.args : []), 'cat-file', '--batch']
+    return new Promise((resolvePromise, reject) => {
+      const child = spawn(this.gitBinary, args, { cwd: scope.cwd, env: gitEnvironment(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+      const chunks: Buffer[] = []
+      let received = 0
+      let stderr = ''
+      let settled = false
+      const finish = (error: Error | null): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        if (error) reject(error)
+        else resolvePromise(out)
+      }
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL')
+        finish(new GitError('timeout', `git cat-file timed out after ${SNAPSHOT_TIMEOUT_MS} ms`))
+      }, SNAPSHOT_TIMEOUT_MS)
+
+      child.stdout.on('data', (chunk: Buffer) => {
+        received += chunk.length
+        if (received > LIMITS.maxReadBytes + SNAPSHOT_LIST_BYTES) {
+          child.kill('SIGKILL')
+          finish(new GitError('failed', 'git cat-file produced too much output'))
+          return
+        }
+        chunks.push(chunk)
+      })
+      child.stderr.on('data', (chunk: Buffer) => {
+        if (stderr.length < 2000) stderr += chunk.toString('utf8')
+      })
+      child.stdin.on('error', () => undefined)
+      child.on('error', (error: NodeJS.ErrnoException) => {
+        finish(error.code === 'ENOENT' ? new GitError('git-missing', `Git executable not found (${this.gitBinary})`) : new GitError('failed', `git cat-file could not run: ${firstLine(error.message)}`))
+      })
+      child.on('close', (code) => {
+        if (settled) return
+        if (code !== 0) return finish(new GitError('failed', firstLine(stderr) || `git cat-file exited with code ${code}`))
+        const buffer = Buffer.concat(chunks)
+        let offset = 0
+        for (const id of ids) {
+          const end = buffer.indexOf(0x0a, offset)
+          if (end === -1) break
+          const header = buffer.toString('latin1', offset, end).split(' ')
+          offset = end + 1
+          if (header[0] !== id) break
+          if (header[1] === 'missing') {
+            out.set(id, null)
+            continue
+          }
+          const size = Number(header[2])
+          if (header[1] !== 'blob' || !Number.isSafeInteger(size) || offset + size > buffer.length) break
+          out.set(id, buffer.subarray(offset, offset + size))
+          offset += size + 1
+        }
+        finish(null)
+      })
+      child.stdin.end(ids.join('\n') + '\n')
+    })
+  }
+
+  /**
    * Runs a command that may read the working tree. Every content filter the configuration defines is switched off
    * first; when that is not possible, the commands that could reach a filter are refused instead. `treeOnly`
    * marks a diff between two commits, which reads objects only.
@@ -614,12 +846,22 @@ function positiveInt(value: number | undefined, fallback: number): number {
   return value !== undefined && Number.isFinite(value) && value >= 1 ? Math.floor(value) : fallback
 }
 
+const count = (n: number, one: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`
+
+/** A listed path is used to open files, so only plain relative paths without `..` segments are accepted. */
+function isSafeRepoPath(path: string): boolean {
+  if (path === '' || path.length > MAX_PATH_CHARS || path.includes('\0') || path.startsWith('/') || /^[A-Za-z]:/.test(path)) return false
+  return !path.split('/').some((segment) => segment === '' || segment === '..')
+}
+
 function gitEnvironment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && !BLOCKED_ENV.test(key)) env[key] = value
   }
   env.GIT_TERMINAL_PROMPT = '0'
+  // A partial clone must never fetch a missing object over the network (and so never run a credential helper or ssh command).
+  env.GIT_NO_LAZY_FETCH = '1'
   env.GIT_OPTIONAL_LOCKS = '0'
   env.GIT_PAGER = 'cat'
   env.LC_ALL = 'C'
