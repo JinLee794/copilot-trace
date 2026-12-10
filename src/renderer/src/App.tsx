@@ -14,6 +14,8 @@ import { TopBar } from './components/TopBar'
 import { Transport } from './components/Transport'
 import { useDerived } from './derived'
 import { configurePlayhead } from './playhead'
+import { ReviewStage } from './review/ReviewBoard'
+import { useReviewModel } from './review/model'
 import { Stage } from './scene/Stage'
 import { installShortcuts } from './shortcuts'
 import { getState, reducedMotion, setState, useTrace } from './store'
@@ -21,6 +23,8 @@ import { getState, reducedMotion, setState, useTrace } from './store'
 export function App(): ReactElement {
   const derived = useDerived()
   const tab = useTrace((s) => s.tab)
+  const reviewCenter = useTrace((s) => s.reviewCenter)
+  const review = useReviewModel(tab === 'changes')
   const motion = useTrace((s) => s.motion)
 
   // CSS reads one attribute, whether the preference came from the setting or from the operating system.
@@ -100,10 +104,10 @@ export function App(): ReactElement {
               </section>
             )}
           >
-            <Stage derived={derived} />
+            {review && reviewCenter === 'board' ? <ReviewStage model={review} /> : <Stage derived={derived} />}
           </ErrorBoundary>
         )}
-        {tab === 'process' ? <Inspector /> : tab === 'map' ? <MapRight /> : <ChangesRight derived={derived} />}
+        {tab === 'process' ? <Inspector /> : tab === 'map' ? <MapRight /> : <ChangesRight derived={derived} review={review} />}
         {tab !== 'map' && <Transport derived={derived} />}
       </main>
       <StatusBar />

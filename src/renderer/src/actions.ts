@@ -40,6 +40,8 @@ function applyLoaded(loaded: LoadedSession): void {
     changes: emptyChanges(),
     changesQuery: '',
     archMap: emptyMap(),
+    reviewPick: null,
+    reviewCenter: 'board',
     dialog: null,
     announce: `Opened ${loaded.session.source.label}`
   })
@@ -198,9 +200,10 @@ export async function compareRange(repo: RepoInfo, base: string, head: string): 
     setState({ changes: { status: 'error', repo, base, head, set: null, error: result.error.message, file: null } })
     return
   }
+  // No file is opened by default: the review board is the overview, and a file's diff is one level deeper.
   const previous = getState().changes.file
   const set = result.value
-  const keep = previous && set.files.some((f) => f.path === previous) ? previous : (set.files[0]?.path ?? null)
+  const keep = previous && set.files.some((f) => f.path === previous) ? previous : null
   setState({ changes: { status: 'ready', repo, base, head, set, error: null, file: keep } })
 }
 

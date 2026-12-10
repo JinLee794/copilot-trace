@@ -12,6 +12,8 @@ import type { Derived } from '../derived'
 import { stepLabel } from '../labels'
 import { seekPos, seekStep } from '../playhead'
 import { setState, useTrace } from '../store'
+import { ReviewPanel } from '../review/ReviewPanel'
+import type { ReviewModel } from '../review/model'
 import { DiffView } from './DiffView'
 import { ExtBadge, Glyph, type GlyphName } from './glyphs'
 import { useVirtual } from './hooks'
@@ -519,7 +521,7 @@ function LinkedEvidence({ derived, path }: { derived: Derived; path: string }): 
   )
 }
 
-export function ChangesRight({ derived }: { derived: Derived }): ReactElement {
+export function ChangesRight({ derived, review }: { derived: Derived; review: ReviewModel | null }): ReactElement {
   const changes = useTrace((s) => s.changes)
   const handle = useTrace((s) => s.handle)
   const [view, setView] = useState<ReviewView>('diff')
@@ -528,6 +530,7 @@ export function ChangesRight({ derived }: { derived: Derived }): ReactElement {
   const loaded = useFileData(handle, set?.compareId ?? null, file?.path ?? null, view)
   const touch = useMemo(() => (file ? summarize(derived.steps, file.path) : null), [derived.steps, file])
 
+  if ((!file || !touch) && review) return <ReviewPanel model={review} derived={derived} />
   if (!file || !touch) {
     return (
       <section className="panel review" aria-label="File review">
@@ -566,6 +569,11 @@ export function ChangesRight({ derived }: { derived: Derived }): ReactElement {
   return (
     <section className="panel review" aria-label="File review">
       <div className="review-head">
+        {review && (
+          <button type="button" className="link-button review-back" onClick={() => selectChangedFile(null)}>
+            <Glyph name="left" size={13} /> Back to review
+          </button>
+        )}
         <p className="review-path" title={file.path}>
           {dir !== '.' && <span className="cf-dir">{dir}/</span>}
           <strong>{basename(file.path)}</strong>

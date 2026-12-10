@@ -8,12 +8,17 @@ The app opens on a clearly labelled fictional demo. To inspect real data, use **
 
 Directory lanes are drawn as stepped paper platform islands; island heights are decorative only. The earlier continuous-lane look is kept for comparison in `docs/screenshot-demo-before-platforms.png`.
 
+![The Final changes review board in the fictional demo, with a beat selected](docs/screenshot-review.png)
+
+The earlier Final changes view, a per-file replay, is kept for comparison in `docs/screenshot-review-before.png`.
+
 ## What works
 
 - Replay, pause, scrub, step, change speed, follow the playhead, and jump between notable events.
 - Explore the same selection in the paper diorama or a flat list. Use search and filters for event kinds, failures, quiet intervals and file types.
 - Inspect sanitized raw evidence and line references. The import report calls out malformed, oversized and unsupported records.
 - Compare a selected repository's base/head and working tree in **Final changes**. The app marks files named by recorded steps; it does not invent attribution for other changes.
+- Start Final changes on the **review board**: a 2.5D paper board that shows *what* changed and *how* the session went about it. Areas of the repository are paper islands placed by the Architecture map of the compared head (or grouped by folder when no map is available), with changed files as cutouts whose shape says added, modified, deleted or renamed; untouched parts stay muted. The recorded session is grouped into chronological beats (explore, edit, skill, command, question, failure) shown as chips and as a numbered route over the islands. The summary lists changed areas, the observed approach and whether any check was recorded after the last edit. Selecting an area or beat focuses the board, shows its recorded steps and moves the timeline; a changed file opens its diff, and **Back to review** returns. **Replay** swaps the board for the diorama. Paths named in the log are associations, not proof the session authored a change; the route shows order, not cause; a recorded test run is not coverage. Island height is uniform and ranks nothing.
 - Read a repository's structure in **Architecture**: a static analysis drawn as a 2.5D map of parts (folders and packages) stacked in tiers from the interface at the front to data and infrastructure at the back. Edges show imports, IPC channels, HTTP routes matched to the requests that call them, data and external services, and what Dockerfiles, Compose files and CI workflows build and run. Entry points and findings (import cycles, layer breaks, imports that point at files that are not there, large files, parts no test imports, files nothing imports, requests no route serves) are listed with the lines that back them. The **This session** lens overlays what the Copilot session read, edited or failed on, and what the final changes touched. The fictional demo has its own invented repository, so the tab works on first launch.
 - Keep provenance explicit: **Recorded** facts come from source records, **Derived** details are calculated from those facts, and **Heuristic** labels are interpretations. In Architecture nothing is Recorded except session activity: imports, routes and channels are Derived from the code, and the tier a part sits in is a Heuristic.
 

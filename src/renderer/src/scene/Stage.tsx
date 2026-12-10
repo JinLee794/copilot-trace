@@ -11,6 +11,7 @@ import type { Derived } from '../derived'
 import { stepLabel } from '../labels'
 import { setState, useTrace, type CameraMode } from '../store'
 import { Diorama, webglAvailable } from './Diorama'
+import { setReviewCenter } from '../review/model'
 
 const MODES: Array<{ id: CameraMode; label: string; hint: string }> = [
   { id: 'overview', label: 'Overview', hint: 'See the whole path (1)' },
@@ -272,8 +273,16 @@ function StoryTitle(): ReactElement | null {
   if (tab !== 'changes') return null
   return (
     <div className="stage-title">
-      <h2>{file ? `Recorded steps for ${basename(file)}` : 'Recorded edits'}</h2>
-      <p>Only steps that name {file ? 'this file' : 'a file'}, plus commands that look like validation.</p>
+      <div className="segmented stage-title-switch" role="group" aria-label="Centre view">
+        <button type="button" aria-pressed={false} onClick={() => setReviewCenter('board')}>
+          Board
+        </button>
+        <button type="button" aria-pressed>
+          Replay
+        </button>
+      </div>
+      <h2>{file ? `Recorded steps for ${basename(file)}` : 'Session replay'}</h2>
+      <p>{file ? 'Only steps that name this file, plus commands that look like validation.' : 'Every recorded step except housekeeping, in order.'}</p>
     </div>
   )
 }

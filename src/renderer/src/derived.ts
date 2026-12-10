@@ -25,17 +25,22 @@ export interface Derived {
 const EMPTY: ParsedSession['steps'] = []
 
 /**
- * Steps shown in the "Final changes" story. With a file selected: the recorded edits and reads of that path, plus the
- * commands whose text looks like a test or build run after the file was first touched. Without one: every recorded edit
- * and every such command. The commands are matched by wording only, so the UI labels them as a heuristic.
+ * Steps shown in the "Final changes" timeline. Without a file: the whole recorded journey (minus quiet stretches and
+ * housekeeping), which the review board groups into beats. With a file: the recorded edits and reads of that path, plus
+ * the commands whose text looks like a test or build run after it was first touched. Those commands are matched by
+ * wording only, so the UI labels them as a heuristic.
  */
 export function changesOrder(steps: readonly TraceStep[], focusPath: string | null): number[] {
   const out: number[] = []
-  let started = focusPath === null
+  if (focusPath === null) {
+    for (let i = 0; i < steps.length; i++) if (steps[i].kind !== 'quiet' && !isHousekeeping(steps[i])) out.push(i)
+    return out
+  }
+  let started = false
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i]
     if (s.kind === 'quiet' || isHousekeeping(s)) continue
-    const touches = (s.kind === 'edit' || s.kind === 'read') && (focusPath === null ? s.kind === 'edit' : s.paths.some((p) => pathsMatchBySuffix(p, focusPath)))
+    const touches = (s.kind === 'edit' || s.kind === 'read') && s.paths.some((p) => pathsMatchBySuffix(p, focusPath))
     const validation = s.kind === 'command' && s.flags.some((f) => f.id === 'validation')
     if (touches) {
       started = true

@@ -41,6 +41,10 @@ export type MapPick =
 
 export type MapList = 'parts' | 'findings' | 'entries'
 
+/** What is singled out on the review board in "Final changes". A changed file is `changes.file`, one level deeper. */
+export type ReviewPick = { kind: 'area'; key: string } | { kind: 'beat'; index: number }
+export type ReviewCenter = 'board' | 'replay'
+
 export interface MapState {
   /** `locating` finds the repository, `loading` reads and analyzes it. */
   status: 'idle' | 'locating' | 'loading' | 'no-repo' | 'ready' | 'error'
@@ -107,6 +111,8 @@ export interface TraceState {
   /** Path filter for the changed-files list in "Final changes". */
   changesQuery: string
   archMap: MapState
+  reviewPick: ReviewPick | null
+  reviewCenter: ReviewCenter
   announce: string
 }
 
@@ -136,6 +142,8 @@ export const useTrace = create<TraceState>(() => ({
   changes: emptyChanges(),
   changesQuery: '',
   archMap: emptyMap(),
+  reviewPick: null,
+  reviewCenter: 'board',
   announce: ''
 }))
 

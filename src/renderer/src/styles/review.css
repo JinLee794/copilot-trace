@@ -1,0 +1,736 @@
+/* "Final changes" review: the paper board in the centre (islands, cutouts, recorded route, journey ribbon) and its
+   readable twin in the right panel. Same ivory card, tier colours and ink shell as the diorama and the Architecture map. */
+
+.review-stage {
+  display: flex;
+  flex-direction: column;
+}
+
+.review-toolbar {
+  padding-bottom: 0;
+}
+
+.review-stage .segmented {
+  border-color: transparent;
+  background: rgba(21, 27, 51, 0.94);
+  box-shadow: 0 4px 16px rgba(4, 7, 18, 0.22);
+}
+
+.review-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--st-muted);
+  font: 600 10.5px/1 var(--mono);
+  letter-spacing: 0.03em;
+}
+
+.review-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lg-card {
+  --cf: #fffdf7;
+  --cs: rgba(42, 47, 69, 0.55);
+  display: inline-grid;
+  place-items: center;
+  width: 13px;
+  height: 17px;
+  border: 1.2px solid var(--cs);
+  border-radius: 2px;
+  background: var(--cf);
+  color: var(--charcoal);
+  font-size: 10px;
+}
+
+.lg-card[data-kind='added'] {
+  --cf: #dff2e2;
+  --cs: #4f9a5c;
+}
+
+.lg-card[data-kind='modified'] {
+  --cf: #e2e9fd;
+  --cs: #5574d6;
+  clip-path: polygon(0 0, 68% 0, 100% 26%, 100% 100%, 0 100%);
+}
+
+.lg-card[data-kind='deleted'] {
+  --cf: #fbe5e1;
+  --cs: #c4584a;
+  border-style: dashed;
+}
+
+.lg-card[data-kind='renamed'] {
+  --cf: #ecebfd;
+  --cs: #7a70d8;
+}
+
+.lg-card[data-kind='touched-read'] {
+  --cf: rgba(255, 253, 247, 0.6);
+  --cs: rgba(42, 47, 69, 0.3);
+  color: var(--st-muted);
+}
+
+.lg-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--indigo-ink);
+}
+
+.review-note {
+  padding-top: 4px;
+}
+
+.review-canvas {
+  min-height: 160px;
+}
+
+.review-empty {
+  position: absolute;
+  inset: 0;
+}
+
+/* Islands */
+
+.ri {
+  transition: opacity 0.18s var(--ease);
+}
+
+.ri:not(.ri-context) {
+  cursor: pointer;
+}
+
+.ri:focus {
+  outline: none;
+}
+
+.ri .face {
+  stroke: rgba(42, 47, 69, 0.4);
+}
+
+.ri-under {
+  fill: rgba(42, 47, 69, 0.1);
+  stroke: rgba(42, 47, 69, 0.18);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+
+.ri:not(.ri-context) .ri-under {
+  filter: drop-shadow(0 4px 3px rgba(60, 45, 25, 0.16));
+}
+
+.ri-context {
+  opacity: 0.45;
+}
+
+.ri-context .face {
+  stroke-dasharray: 3 3;
+  stroke: rgba(42, 47, 69, 0.3);
+}
+
+/* Changed areas get full colour; areas the session only read stay quieter, so the eye lands on changes first. */
+.ri:not(.ri-context):not([data-changed]) .face-top {
+  fill: color-mix(in srgb, var(--top) 55%, var(--ivory));
+}
+
+.ri:hover .face-top,
+.ri[data-lit] .face-top {
+  fill: color-mix(in srgb, var(--top) 70%, white);
+}
+
+.ri[data-lit] .face,
+.ri[data-selected] .face,
+.ri:focus-visible .face {
+  stroke: var(--indigo-ink);
+  stroke-width: 2.2;
+}
+
+.ri:focus-visible .face-top {
+  stroke-width: 3;
+}
+
+.ri[data-fail] .face-front {
+  stroke: #c4584a;
+}
+
+.ri[data-dim] {
+  opacity: 0.38;
+}
+
+.ri-name,
+.ri-count,
+.ri-more {
+  pointer-events: none;
+}
+
+.ri-name {
+  fill: var(--charcoal);
+  font-size: calc(9.5px * var(--ts, 1));
+  font-weight: 700;
+}
+
+.ri-name-muted {
+  fill: var(--st-muted);
+  font-weight: 600;
+}
+
+.ri-count {
+  fill: var(--st-muted);
+  font: 600 calc(8.5px * var(--ts, 1)) var(--mono);
+}
+
+.ri-more {
+  fill: var(--st-muted);
+  font-size: calc(8.5px * var(--ts, 1));
+  font-weight: 600;
+}
+
+/* File cutouts */
+
+.rc {
+  --cf: #fffdf7;
+  --cs: rgba(42, 47, 69, 0.5);
+}
+
+.rc[role='button'] {
+  cursor: pointer;
+}
+
+.rc-shadow {
+  fill: rgba(60, 45, 25, 0.18);
+}
+
+.rc-face {
+  fill: var(--cf);
+  stroke: var(--cs);
+  stroke-width: 1.1;
+  stroke-linejoin: round;
+}
+
+.rc-fold,
+.rc-tab {
+  fill: var(--cs);
+  opacity: 0.55;
+}
+
+.rc-tab {
+  opacity: 0.9;
+}
+
+.rc-mark {
+  fill: var(--charcoal);
+  font: 700 10px var(--mono);
+  pointer-events: none;
+}
+
+.rc[data-kind='added'] {
+  --cf: #dff2e2;
+  --cs: #4f9a5c;
+}
+
+.rc[data-kind='modified'],
+.rc[data-kind='other'] {
+  --cf: #e2e9fd;
+  --cs: #5574d6;
+}
+
+.rc[data-kind='deleted'] {
+  --cf: #fbe5e1;
+  --cs: #c4584a;
+}
+
+.rc[data-kind='deleted'] .rc-face {
+  stroke-dasharray: 3 2;
+}
+
+.rc[data-kind='renamed'] {
+  --cf: #ecebfd;
+  --cs: #7a70d8;
+}
+
+.rc[data-kind='touched-edit'],
+.rc[data-kind='touched-read'] {
+  --cf: rgba(255, 253, 247, 0.75);
+  --cs: rgba(42, 47, 69, 0.32);
+}
+
+.rc[data-kind^='touched'] .rc-mark {
+  fill: var(--st-muted);
+}
+
+.rc-named {
+  fill: var(--indigo-ink);
+}
+
+.rc-fail {
+  fill: #c4584a;
+  stroke: #fffdf7;
+  stroke-width: 1;
+}
+
+.rc[role='button']:hover .rc-face,
+.rc[data-selected] .rc-face {
+  stroke: var(--indigo-ink);
+  stroke-width: 2;
+}
+
+/* Route and the head */
+
+.rr {
+  pointer-events: none;
+}
+
+.rr-path-under {
+  fill: none;
+  stroke: rgba(255, 253, 247, 0.85);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.rr-path {
+  fill: none;
+  stroke: var(--indigo-ink);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+  stroke-linecap: round;
+  opacity: 0.75;
+}
+
+.rr-stop circle {
+  fill: #fffdf7;
+  stroke: var(--indigo-ink);
+  stroke-width: 1.4;
+}
+
+.rr-stop text {
+  fill: var(--indigo-ink);
+  font: 700 8.5px var(--mono);
+}
+
+.rr-stop[data-current] circle {
+  fill: var(--indigo-ink);
+}
+
+.rr-stop[data-current] text {
+  fill: #fffdf7;
+}
+
+.r-avatar {
+  pointer-events: none;
+  transition: transform 0.45s var(--ease);
+}
+
+.r-avatar-shadow {
+  fill: rgba(60, 45, 25, 0.22);
+}
+
+/* The journey ribbon along the bottom of the board */
+
+.journey {
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+  overflow-x: auto;
+  padding: 8px 12px 10px;
+  border-top: 1px solid rgba(42, 47, 69, 0.14);
+  background: rgba(251, 246, 234, 0.82);
+  scrollbar-width: thin;
+}
+
+.journey > ol {
+  display: flex;
+  gap: 18px;
+  width: max-content;
+}
+
+.journey-chapter {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.journey-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 46ch;
+  overflow: hidden;
+  color: var(--charcoal);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.journey-num {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--indigo-ink);
+  color: #fffdf7;
+  font: 700 9.5px/1 var(--mono);
+}
+
+.journey-flag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(242, 184, 75, 0.25);
+  color: #7a5310;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.journey-beats {
+  display: flex;
+  gap: 4px;
+}
+
+.beat-chip {
+  --bc: var(--charcoal-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 190px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--bc) 45%, transparent);
+  border-radius: 6px;
+  background: #fffdf7;
+  color: var(--charcoal);
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 1px 0 rgba(42, 47, 69, 0.12);
+}
+
+.beat-chip .glyph {
+  flex-shrink: 0;
+  color: var(--bc);
+}
+
+.beat-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.beat-chip-n {
+  flex-shrink: 0;
+  color: var(--st-muted);
+  font: 600 10px var(--mono);
+}
+
+.beat-chip:hover {
+  border-color: var(--indigo-ink);
+}
+
+.beat-chip[aria-current='step'] {
+  border-color: var(--indigo-ink);
+  box-shadow: inset 0 -2px 0 var(--indigo-ink);
+}
+
+.beat-chip[aria-pressed='true'] {
+  background: var(--indigo-ink);
+  color: #fffdf7;
+}
+
+.beat-chip[aria-pressed='true'] :is(.glyph, .beat-chip-n) {
+  color: #fffdf7;
+}
+
+:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='request'] {
+  --bc: #3f8a4c;
+}
+
+:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='explore'] {
+  --bc: #4c6fd6;
+}
+
+:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='edit'] {
+  --bc: #6f63d8;
+}
+
+:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='check'] {
+  --bc: #2f8a8a;
+}
+
+:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='ask'] {
+  --bc: #b07a12;
+}
+
+:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='skill'] {
+  --bc: #8a5fd0;
+}
+
+:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='error'],
+.beat-chip[data-fail] {
+  --bc: #c4584a;
+}
+
+.beat-chip[data-kind='ask'] {
+  background: #fdf0d2;
+}
+
+.beat-chip[data-kind='error'] {
+  background: #fbe5e1;
+}
+
+.journey-empty {
+  padding: 10px 14px;
+  color: var(--st-muted);
+  font-size: 12px;
+}
+
+/* Replay switch on the scene, shown only in Final changes */
+
+.stage-title-switch {
+  width: max-content;
+  margin-bottom: 6px;
+  border-color: transparent;
+  background: rgba(21, 27, 51, 0.94);
+  pointer-events: auto;
+}
+
+/* The review panel */
+
+.review-panel .rp-head {
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.rp-head .icon-button {
+  margin-left: -6px;
+}
+
+.rp-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px 18px;
+}
+
+.rp-body > .sec-title {
+  margin-top: 18px;
+}
+
+.rp-body > .sec-title:first-child,
+.rp-demo + .sec-title {
+  margin-top: 0;
+}
+
+.rp-body > .note {
+  margin-top: 6px;
+}
+
+.rp-demo {
+  margin-bottom: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(242, 184, 75, 0.1);
+  color: var(--amber);
+}
+
+.rp-lead {
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.rp-lead .prov {
+  vertical-align: 1px;
+}
+
+.rp-kinds,
+.rp-tally {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 8px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.rp-kinds li,
+.rp-tally li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rp-tally li .glyph {
+  color: color-mix(in srgb, var(--bc, var(--muted)) 55%, var(--lavender));
+}
+
+.rp-kind {
+  --sc: var(--muted);
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  min-width: 32px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--sc) 55%, transparent);
+  border-radius: 4px;
+  color: var(--sc);
+  font: 700 9.5px/1 var(--mono);
+  letter-spacing: 0.04em;
+}
+
+.rp-kind[data-kind='added'] {
+  --sc: var(--good);
+}
+
+.rp-kind[data-kind='modified'],
+.rp-kind[data-kind='other'] {
+  --sc: var(--cornflower);
+}
+
+.rp-kind[data-kind='deleted'] {
+  --sc: var(--coral);
+  border-style: dashed;
+}
+
+.rp-kind[data-kind='renamed'] {
+  --sc: var(--lavender);
+}
+
+.rp-kind[data-kind^='touched'] {
+  --sc: var(--faint);
+  border-style: dotted;
+}
+
+.rp-chapters,
+.rp-areas,
+.rp-files,
+.rp-beats {
+  display: grid;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+:is(.rp-chapter, .rp-area, .rp-file, .rp-beat) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+button:is(.rp-chapter, .rp-area, .rp-file, .rp-beat):hover {
+  background: var(--ink-3);
+}
+
+:is(.rp-chapter, .rp-beat)[aria-current='step'] {
+  background: var(--ink-3);
+  box-shadow: inset 2px 0 0 var(--lavender);
+}
+
+li.rp-file {
+  color: var(--muted);
+}
+
+:is(.rp-chapter-title, .rp-area-name, .rp-file-name, .rp-beat-title) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-file-name {
+  font: 12px var(--mono);
+}
+
+:is(.rp-area-n, .rp-file-rec, .rp-beat-n) {
+  flex-shrink: 0;
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+
+.rp-beat .glyph {
+  flex-shrink: 0;
+  color: color-mix(in srgb, var(--bc, var(--muted)) 55%, var(--lavender));
+}
+
+.rp-fail {
+  color: var(--coral);
+}
+
+.rp-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 16px;
+}
+
+.rp-body .evidence-list {
+  margin: 0 -14px;
+}
+
+.callout-plain > .glyph {
+  color: var(--good);
+}
+
+.callout .link-button {
+  margin-top: 6px;
+}
+
+.review-back {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+@container stage (max-width: 620px) {
+  .review-legend {
+    display: none;
+  }
+
+  .review-note {
+    display: none;
+  }
+}
+
+.journey ol,
+.review-panel :is(ul, ol) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-panel li {
+  min-width: 0;
+}
+
+.rp-chapter-title,
+.rp-area-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.journey-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-lead .review-delta {
+  margin-left: 10px;
+  font-size: 13px;
+}

@@ -701,11 +701,11 @@ async function run() {
     await tabButton('Final changes').click()
     await page.waitForSelector('.cf-row')
     const rows = await page.$$eval('.cf-row', (r) => r.map((x) => x.getAttribute('aria-label')))
-    equal(rows.length, 6, 'changed files')
+    equal(rows.length, 8, 'changed files')
     const meta = await page.$eval('section[aria-label="Changed files"] .panel-meta', (e) => e.textContent)
-    assert(/6 files/.test(meta) && /\+50/.test(meta) && /−3/.test(meta), `unexpected totals: ${meta}`)
+    assert(/8 files/.test(meta) && /\+51/.test(meta) && /−6/.test(meta), `unexpected totals: ${meta}`)
     await page.click('.cf-row[aria-label*="config/session.json"]')
-    const callout = await until(() => page.$eval('.callout-amber', (e) => e.textContent).catch(() => null), (t) => t, 'the no-later-validation callout')
+    const callout = await until(() => page.$eval('section[aria-label="File review"] .callout-amber', (e) => e.textContent).catch(() => null), (t) => t, 'the no-later-validation callout')
     expectAll([
       ['the callout does not say what is missing', /No later validation recorded/.test(callout)],
       ['the callout does not call itself a heuristic', /Heuristic/.test(callout)]
@@ -720,6 +720,42 @@ async function run() {
     equal(await until(tabNow, (t) => t === 'Process', 'the Process tab'), 'Process', 'tab after Open last recorded edit')
     const ins = await until(inspector, (i) => /session\.json/.test(`${i?.title} ${i?.sub} ${i?.text}`), 'the edit of session.json to be selected')
     assert(ins.title !== '', 'the inspector is empty')
+  })
+
+  await demoCheck('the review board shows what changed and the recorded beats, and drills down to evidence and the diff', async () => {
+    await tabButton('Final changes').click()
+    await page.waitForSelector('.cf-row')
+    if (await page.$('button.review-back')) await page.click('button.review-back')
+    await page.waitForSelector('svg.review-svg [id^="ri-"]')
+    const summary = await page.$eval('section[aria-label="Review summary"]', (e) => e.innerText)
+    expectAll([
+      ['the summary does not say it is fictional', /fictional/i.test(summary)],
+      ['the summary does not count the changed files', /8 files/.test(summary)],
+      ['the summary does not say a missing check is missing', /No recorded check after the last edit/.test(summary)],
+      ['the summary does not separate associations from authorship', /associat|named/i.test(summary)]
+    ])
+    const islands = await page.$$eval('svg.review-svg [id^="ri-"]', (els) => els.map((e) => ({ id: e.id, label: e.getAttribute('aria-label') ?? '', changed: e.hasAttribute('data-changed') })))
+    const changed = islands.find((i) => i.changed)
+    assert(changed, `No island says it changed: ${islands.map((i) => i.label).join(' | ')}`)
+    await page.click(`#${changed.id}`, { force: true })
+    await until(() => page.$eval(`#${changed.id}`, (e) => e.getAttribute('aria-pressed')), (v) => v === 'true', 'the island to be selected')
+    const area = await until(() => page.$eval('section[aria-label="Review summary"]', (e) => e.innerText), (t) => /changed file/.test(t), 'the area detail')
+    assert(/Files/.test(area), `The area detail reads "${area}".`)
+    const before = (await slider()).now
+    const chips = await page.$$('.beat-chip[data-beat]')
+    assert(chips.length > 3, `Only ${chips.length} beat chips.`)
+    await chips[3].click()
+    const beat = await until(() => page.$eval('section[aria-label="Review summary"]', (e) => e.innerText), (t) => /Open in Process/.test(t), 'the beat detail')
+    assert(/recorded|heuristic/i.test(beat), `The beat detail has no provenance: "${beat}".`)
+    await until(slider, (s) => s.now !== before, 'the playhead to move to the beat')
+    await page.click('.cf-row[aria-label*="src/auth/session.ts"]')
+    await page.waitForSelector('section[aria-label="File review"]')
+    await page.click('button.review-back')
+    await page.waitForSelector('section[aria-label="Review summary"]')
+    await page.click('.map-toolbar button:text-is("Replay")')
+    await page.waitForSelector('.stage canvas')
+    await page.click('.stage-title-switch button:text-is("Board")')
+    await page.waitForSelector('svg.review-svg')
   })
 
   console.log('\nThe Architecture tab on the fictional demo repository')
