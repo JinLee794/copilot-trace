@@ -77,10 +77,26 @@ Select `config/session.json` in **Changed files**. The diff shows that the sessi
 
 ## Use TRACE as a Copilot canvas
 
-The same Process, Final changes and Architecture views can open as a panel beside a GitHub Copilot app conversation. The repository ships a project canvas extension in [`.github/extensions/copilot-trace`](.github/extensions/copilot-trace); the desktop app is unchanged and still builds and runs as before.
+The same Process, Final changes and Architecture views can open as a panel beside a GitHub Copilot app conversation. The repository ships a canvas extension in [`.github/extensions/copilot-trace`](.github/extensions/copilot-trace); the desktop app is unchanged and still builds and runs as before.
 
-1. Build the canvas once (and again after pulling changes): `npm ci && npm run build:canvas`. This writes `out/canvas/`.
-2. Open a Copilot session in this repository. The **TRACE** canvas is listed but its extension does not start until a canvas is opened. Ask Copilot to open it, or call `open_canvas` with canvas id `trace` and any of:
+### Install the extension
+
+You need Node.js 22.12 or later and the GitHub Copilot app, which draws canvases. Clone this repository, then choose where the canvas should be available:
+
+| | In this repository only (project extension) | In every repository (user extension) |
+| --- | --- | --- |
+| Install | `npm ci && npm run build:canvas` | `npm ci && npm run install:canvas` |
+| What it does | Builds the canvas into `out/canvas/`. Copilot finds the extension in `.github/extensions/copilot-trace` whenever a conversation works in this repository. | Builds the canvas and copies a self-contained extension (its three files and the built canvas) to `~/.copilot/extensions/copilot-trace`, or `$COPILOT_HOME/extensions/copilot-trace` when `COPILOT_HOME` is set. It needs nothing from the clone afterwards. |
+| Update | Pull, then run `npm run build:canvas` again | Pull, then run `npm run install:canvas` again |
+| Remove | Delete `out/canvas/` | Delete `~/.copilot/extensions/copilot-trace` |
+
+After installing or updating, ask Copilot to reload extensions, or start a new conversation. To check, ask Copilot to list extensions: `copilot-trace` shows as **dormant**, which means the **TRACE** canvas is available and the extension's process starts only when a TRACE canvas opens. If opening the canvas reports that it is not built or the install is incomplete, run the install command again.
+
+In a conversation working in this repository, the project extension takes the place of a user install of the same name. Sharing the extension as a gist from the Copilot app does not work: the built page is larger than a gist file may be.
+
+### Open and drive a panel
+
+1. Ask Copilot to open the TRACE canvas, or call `open_canvas` with canvas id `trace` and any of:
 
    | Input | Meaning |
    | --- | --- |
@@ -91,7 +107,7 @@ The same Process, Final changes and Architecture views can open as a panel besid
    | `renderer` | `scene` (the paper diorama) or `list` (no WebGL needed) |
 
    With no session given, the panel opens the session picker.
-3. Copilot can drive an open panel with canvas actions: `open_session`, `show_view`, `get_state`, `list_sessions` and `choose_repository`. `get_state` and `list_sessions` return counts, labels, ids and titles, never log content.
+2. Copilot can drive an open panel with canvas actions: `open_session`, `show_view`, `get_state`, `list_sessions` and `choose_repository`. `get_state` and `list_sessions` return counts, labels, ids and titles, never log content.
 
 What differs from the desktop app:
 
@@ -112,7 +128,9 @@ Each Copilot conversation that opens a TRACE panel runs its own extension proces
 
 Each conversation's process also keeps, for itself only: at most four open panels, its loopback server, and Git comparison and repository details bounded by count. A process holds a parsed log only while sending it to its page. Each page holds its own copy of the session it shows; pages in different panels cannot share memory.
 
-How it works: the first TRACE process that needs the shared limits coordinates them for the others over a socket in `$COPILOT_HOME/extensions/copilot-trace/artifacts/coordination` (by default `~/.copilot/…`). There is no separate background service; the coordinating process is an ordinary extension process. It keeps coordinating while other conversations use it, and stops 15 seconds after the last one leaves. When its conversation ends or the process crashes, another TRACE process takes over, starting with an empty cache, and its views ask for their scenes again; a view that no longer fits lists its steps. Every process still ends with its Copilot connection and leaves nothing running.
+How it works: the first TRACE process that needs the shared limits coordinates them for the others over a socket in `$COPILOT_HOME/extensions/copilot-trace/artifacts/coordination` (by default `~/.copilot/…`; a user install keeps its files beside this folder and updating it leaves the folder alone). There is no separate background service; the coordinating process is an ordinary extension process. It keeps coordinating while other conversations use it, and stops 15 seconds after the last one leaves. When its conversation ends or the process crashes, another TRACE process takes over, starting with an empty cache, and its views ask for their scenes again; a view that no longer fits lists its steps. Every process still ends with its Copilot connection and leaves nothing running.
+
+Conversations share a pool only when they run the same build of TRACE. A different build, such as a user install next to a newer checkout of this repository, keeps its own pool, so a parsed session is never handed to a build that might read it differently; the limits then hold per build.
 
 If the folder or socket cannot be used, or `TRACE_COORDINATION=off` is set, the limits apply to that conversation only, and `get_state` says so: `engine.pool.role` is `local`, with a `note` giving the reason. Otherwise `engine.pool` reports `leader` or `client`, how many conversations share the pool, and the shared cache, parse, analysis and scene counts. `TRACE_COORDINATION_DIR` moves the folder (tests use it). Coordination is tested on macOS; on Windows it uses a named pipe and is untested.
 
@@ -208,7 +226,7 @@ Add `TRACE_BENCH_DUMP=1` to print per-step titles. Benchmark output can contain 
 
 `TRACE_SESSION_ROOT`, `TRACE_E2E_FILE` and `TRACE_E2E_REPO` are test/automation overrides read by Electron's main process. They are not renderer inputs or general application settings. The e2e and media scripts set them to temporary synthetic data. The canvas server also honours `TRACE_SESSION_ROOT`.
 
-The Copilot canvas is built separately from the desktop app with `npm run build:canvas` ([vite.canvas.config.ts](vite.canvas.config.ts)): the unchanged renderer with an HTTP bridge (`src/canvas/web`) goes to `out/canvas/web`, and the loopback server (`src/canvas/server`) with the desktop app's parse and analysis workers goes to `out/canvas/server`. `npm test` covers the server, its limits and the extension, including a check that a built server parses in its worker and that its process exits with its connection, and a check with two independent extension processes: their simultaneous start, opens of the same and of different logs, the shared cache budget, the two-scene limit and its list fallback, a crash of the coordinating process, and a clean exit of both.
+The Copilot canvas is built separately from the desktop app with `npm run build:canvas` ([vite.canvas.config.ts](vite.canvas.config.ts)): the unchanged renderer with an HTTP bridge (`src/canvas/web`) goes to `out/canvas/web`, and the loopback server (`src/canvas/server`) with the desktop app's parse and analysis workers goes to `out/canvas/server`. The server bundle imports only Node built-ins, which is what lets [`scripts/install-canvas.mjs`](scripts/install-canvas.mjs) (`npm run install:canvas`) copy it into a self-contained user extension. `npm test` covers the server, its limits and the extension, including a check that a built server parses in its worker and that its process exits with its connection, a check that an installed copy serves panels on its own and keeps its `artifacts/` folder, and a check with two independent extension processes: their simultaneous start, opens of the same and of different logs, the shared cache budget, the two-scene limit and its list fallback, a crash of the coordinating process, and a clean exit of both.
 
 Design direction and history are in [DESIGN.md](DESIGN.md); product scope is in [PRODUCT.md](PRODUCT.md).
 

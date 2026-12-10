@@ -5,7 +5,8 @@
 // extension.json declares the canvas and its actions, so Copilot lists the canvas without starting this process; the
 // process starts when a TRACE canvas is first opened. The canvas is registered from that same declaration so the two
 // cannot drift apart. This file is wiring only: provider.mjs holds the handlers, and the server itself is the built
-// bundle in out/canvas/ (`npm run build:canvas`), imported on the first open.
+// bundle in out/canvas/ (`npm run build:canvas`), imported on the first open. `npm run install:canvas` copies these
+// files with the bundle (as ./canvas) to $COPILOT_HOME/extensions/copilot-trace, for every repository.
 //
 // stdout carries JSON-RPC: never write to it. Diagnostics go to stderr, which lands in the extension log.
 

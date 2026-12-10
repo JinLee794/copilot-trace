@@ -4,7 +4,12 @@
 import { access } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-const DEFAULT_SERVER = new URL("../../../out/canvas/server/index.mjs", import.meta.url);
+// In the repository the built canvas is in out/canvas; an installed copy (`npm run install:canvas`) carries its own in
+// ./canvas. Each looks only in its own place.
+const IN_REPOSITORY = /[\\/]\.github[\\/]extensions[\\/][^\\/]+[\\/]?$/.test(fileURLToPath(new URL("./", import.meta.url)));
+const DEFAULT_SERVER = IN_REPOSITORY
+    ? new URL("../../../out/canvas/server/index.mjs", import.meta.url)
+    : new URL("./canvas/server/index.mjs", import.meta.url);
 const MAX_LIST = 50;
 
 function iso(ms) {
@@ -18,7 +23,7 @@ function compact(value) {
 /**
  * @param {object} options
  * @param {(code: string, message: string) => Error} options.toError  Builds the error the runtime reports (CanvasError).
- * @param {URL} [options.serverUrl]  The built server module (out/canvas/server/index.mjs).
+ * @param {URL} [options.serverUrl]  The built server module (out/canvas/server/index.mjs, or canvas/server/index.mjs in an installed copy).
  * @param {(serverUrl: URL) => Promise<{ createEngine: (o: object) => any }>} [options.importServer]
  * @param {(message: string) => void} [options.log]
  */
@@ -45,7 +50,12 @@ export function createTraceProvider(options) {
                     await access(fileURLToPath(serverUrl));
                     await access(fileURLToPath(webIndex));
                 } catch {
-                    throw toError("not_built", "The TRACE canvas is not built. Run `npm ci && npm run build:canvas` in the copilot-trace repository, then open the canvas again.");
+                    throw toError(
+                        "not_built",
+                        IN_REPOSITORY || options.serverUrl
+                            ? "The TRACE canvas is not built. Run `npm ci && npm run build:canvas` in the copilot-trace repository, then open the canvas again."
+                            : "This TRACE canvas install is incomplete. Run `npm ci && npm run install:canvas` in the copilot-trace repository, reload extensions, then open the canvas again."
+                    );
                 }
                 const module = await importServer(serverUrl);
                 engine = module.createEngine({ log });

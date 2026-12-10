@@ -13,6 +13,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "build:canvas": "vite build -c vite.canvas.config.ts --mode web && vite build -c vite.canvas.config.ts --mode server",
+    "install:canvas": "npm run build:canvas && node scripts/install-canvas.mjs",
     "start": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run",

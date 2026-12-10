@@ -158,8 +158,8 @@ describe('shared pool', () => {
 })
 
 describe('coordination between conversations', () => {
-  function coordinator(dir: string | null, parse: ParseJsonFn, idleMs?: number): Coordinator {
-    const c = new Coordinator({ dir, core: () => new PoolCore({ parse }), idleMs })
+  function coordinator(dir: string | null, parse: ParseJsonFn, idleMs?: number, build?: string): Coordinator {
+    const c = new Coordinator({ dir, core: () => new PoolCore({ parse }), idleMs, build })
     coordinators.push(c)
     c.retain()
     return c
@@ -177,6 +177,22 @@ describe('coordination between conversations', () => {
     expect(fake.calls).toHaveLength(1)
     const stats = await all[0].stats()
     expect(stats).toMatchObject({ providers: 4, parses: { started: 1 }, cache: { entries: 1 } })
+  })
+
+  it('keeps one pool per TRACE build, so builds never exchange parsed sessions', async () => {
+    const dir = join(tempDir(), 'coord')
+    const path = log(dirs[0], 'shared.jsonl')
+    const older = fakeParser()
+    const newer = fakeParser()
+    const a = coordinator(dir, older.parse, undefined, 'aaaa1111')
+    const b = coordinator(dir, older.parse, undefined, 'aaaa1111')
+    const c = coordinator(dir, newer.parse, undefined, 'bbbb2222')
+    await Promise.all([a, b, c].map((x) => x.load({ path, label: 'shared' })))
+    expect((await Promise.all([a.stats(), b.stats()])).map((s) => s.role).sort()).toEqual(['client', 'leader'])
+    expect(await c.stats()).toMatchObject({ role: 'leader', providers: 1 })
+    expect(older.calls).toHaveLength(1)
+    expect(newer.calls).toHaveLength(1)
+    expect(existsSync(join(dir, 'p-aaaa1111.sock')) && existsSync(join(dir, 'p-bbbb2222.sock'))).toBe(true)
   })
 
   it('keeps its folder and secret private, and refuses a process without the secret', async () => {

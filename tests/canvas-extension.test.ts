@@ -2,7 +2,7 @@
 // serving a panel ends with its connection to Copilot even while a view is still connected, and that the extension
 // processes of two conversations share one set of limits, also when the one coordinating them crashes.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type ClientRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -190,7 +190,6 @@ describe('extension process', () => {
   // their pages over HTTP and SSE.
   it('shares one set of limits between two conversations, and recovers when the coordinating one crashes', async () => {
     const coordination = join(dir, 'coord')
-    const socket = join(coordination, 'pool.sock')
     const env = { TRACE_SESSION_ROOT: join(dir, 'root'), TRACE_COORDINATION_DIR: coordination, TRACE_CANVAS_CACHE_MB: '1' }
     const logs = ['1', '2', '3'].map((n) => {
       const id = `7e57e57e-0000-4000-8000-00000000010${n}`
@@ -210,6 +209,11 @@ describe('extension process', () => {
     expect(stateA).toMatchObject({ providers: 2, parses: { started: 1 }, scenes: { max: 2 } })
     const [leader, follower, leaderUrl, followerUrl, leaderPanel, followerPanel] =
       stateA.role === 'leader' ? [a, b, urlA, urlB, 'a1', 'b1'] : [b, a, urlB, urlA, 'b1', 'a1']
+    // The socket is named for this build: other builds of TRACE keep their own pools.
+    const sockets = readdirSync(coordination).filter((name) => name.endsWith('.sock'))
+    expect(sockets).toHaveLength(1)
+    expect(sockets[0]).toMatch(/^p-[0-9a-f]{8}\.sock$/)
+    const socket = join(coordination, sockets[0])
 
     // Different logs from each: one parse at a time for both, and the payloads stay within the 1 MiB budget.
     let most = 0
@@ -271,7 +275,34 @@ describe('extension process', () => {
     expect(existsSync(socket)).toBe(false)
   }, 120_000)
 
-  function startProvider(env: Record<string, string>): {
+  it('installs a self-contained copy that serves panels on its own, keeping its artifacts', async () => {
+    const { installCanvas } = (await import(pathToFileURL(resolve('scripts/install-canvas.mjs')).href)) as {
+      installCanvas: (options: { built: string; target: string }) => Promise<string>
+    }
+    const target = join(dir, 'home', 'extensions', 'copilot-trace')
+    mkdirSync(join(target, 'artifacts'), { recursive: true })
+    writeFileSync(join(target, 'artifacts', 'keep'), 'coordination state')
+    mkdirSync(join(target, 'canvas', 'server'), { recursive: true })
+    writeFileSync(join(target, 'canvas', 'server', 'stale.mjs'), '')
+    await installCanvas({ built: dir, target })
+    expect(readdirSync(target).sort()).toEqual(['artifacts', 'canvas', 'extension.json', 'extension.mjs', 'provider.mjs'])
+    expect(readFileSync(join(target, 'artifacts', 'keep'), 'utf8')).toBe('coordination state')
+    expect(existsSync(join(target, 'canvas', 'server', 'stale.mjs'))).toBe(false)
+    expect(readFileSync(join(target, 'extension.json'), 'utf8')).toBe(readFileSync(join(EXTENSION, 'extension.json'), 'utf8'))
+
+    // The installed provider finds the server it carries, without the repository.
+    const installed = startProvider({ TRACE_SESSION_ROOT: join(dir, 'root'), TRACE_COORDINATION_DIR: join(dir, 'coord-installed') }, join(target, 'provider.mjs'), null)
+    const { url } = (await installed.call({ op: 'open', instanceId: 'installed' })) as { url: string }
+    expect(await loadIn(url, session)).toMatchObject({ ok: true })
+    installed.child.stdin.end()
+    expect(await installed.exited).toBe(0)
+  }, 60_000)
+
+  function startProvider(
+    env: Record<string, string>,
+    providerFile = join(EXTENSION, 'provider.mjs'),
+    serverFile: string | null = join(dir, 'server', 'index.mjs')
+  ): {
     child: ChildProcessWithoutNullStreams
     exited: Promise<number | string | null>
     call: (command: Record<string, unknown>) => Promise<unknown>
@@ -280,10 +311,10 @@ describe('extension process', () => {
     // Stands in for extension.mjs: stdin is the connection to Copilot; each line asks the provider to do something.
     const script = `
       const { createInterface } = await import('node:readline')
-      const { createTraceProvider } = await import(${JSON.stringify(pathToFileURL(join(EXTENSION, 'provider.mjs')).href)})
+      const { createTraceProvider } = await import(${JSON.stringify(pathToFileURL(providerFile).href)})
       const provider = createTraceProvider({
         toError: (code, message) => Object.assign(new Error(message), { code }),
-        serverUrl: new URL(${JSON.stringify(pathToFileURL(join(dir, 'server', 'index.mjs')).href)}),
+        serverUrl: ${serverFile ? `new URL(${JSON.stringify(pathToFileURL(serverFile).href)})` : 'undefined'},
       })
       createInterface({ input: process.stdin }).on('line', async (line) => {
         const { id, op, instanceId, name, input } = JSON.parse(line)

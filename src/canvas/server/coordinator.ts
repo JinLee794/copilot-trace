@@ -4,13 +4,15 @@
 // a Unix socket in a private folder. The others are thin clients. There is no separate daemon: the coordinating process
 // is an ordinary extension process and ends with its conversation; the others notice, one of them takes over, and each
 // tells the new coordinator which scenes its views hold. If the folder or socket cannot be used, a process falls back
-// to its own pool, and stats say so.
+// to its own pool, and stats say so. Each build of TRACE has its own socket: a parsed session is only ever handed to
+// the build that parsed it, so an installed copy and a newer checkout never exchange payloads they might read
+// differently.
 //
 // Access is scoped: the folder is private to the user (0700) and a client proves it can read the folder's secret. The
 // protocol carries only log paths to parse, permits, opaque scene-view names and counts. It never carries another
 // panel's handles, evidence, repositories or which logs other conversations have open.
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { statSync, unlinkSync } from 'node:fs'
+import { chmodSync, statSync, unlinkSync } from 'node:fs'
 import { chmod, link, lstat, mkdir, open, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { homedir } from 'node:os'
@@ -21,9 +23,8 @@ import { type PoolCore, type PermitKind, type PoolLoaded, type PoolLoadRequest, 
 import { encodeFrame, FrameReader } from './wire'
 
 export const PROTOCOL = 1
-const SOCKET_NAME = 'pool.sock'
 const SECRET_NAME = 'secret'
-const LOCK_NAME = 'takeover.lock'
+const BUILD_ID = /^[0-9a-f]{1,16}$/
 const HANDSHAKE_MS = 3_000
 const IDLE_MS = 15_000
 const CHECK_MS = 2_000
@@ -129,9 +130,10 @@ async function ensureSecret(dir: string): Promise<Buffer> {
   throw new Error('The coordination secret could not be created.')
 }
 
-function socketPath(dir: string): string | null {
-  if (process.platform === 'win32') return `\\\\.\\pipe\\copilot-trace-${Buffer.from(dir).toString('hex').slice(-48)}`
-  const path = join(dir, SOCKET_NAME)
+/** `pool.sock`, or `p-<build>.sock` for a build. Kept short: socket paths are limited to about 100 bytes. */
+function socketPath(dir: string, build: string | undefined): string | null {
+  if (process.platform === 'win32') return `\\\\.\\pipe\\copilot-trace-${Buffer.from(dir).toString('hex').slice(-48)}${build ? `-${build}` : ''}`
+  const path = join(dir, build ? `p-${build}.sock` : 'pool.sock')
   return Buffer.byteLength(path) <= MAX_SOCKET_PATH ? path : null
 }
 
@@ -639,6 +641,8 @@ export interface CoordinatorOptions {
   core: () => PoolCore
   /** How long a coordinating process with no panels and no clients keeps serving. */
   idleMs?: number
+  /** Identifies this build of TRACE (a short hex hash); only processes of the same build share a pool. */
+  build?: string
   log?: (message: string) => void
 }
 
@@ -862,7 +866,8 @@ export class Coordinator {
     } catch (error) {
       return this.local(`the coordination folder cannot be used (${message(error)}).`)
     }
-    const path = socketPath(dir)
+    const build = this.options.build && BUILD_ID.test(this.options.build) ? this.options.build : undefined
+    const path = socketPath(dir, build)
     if (!path) return this.local('the coordination folder path is too long for a socket.')
     this.note = undefined
     let unanswered = 0
@@ -879,7 +884,7 @@ export class Coordinator {
         if (leader) return leader
       } else if (reached.code === 'ECONNREFUSED') {
         // A socket left by a process that ended without removing it. Take it over, one process at a time.
-        const leader = await withLock(join(dir, LOCK_NAME), async () => {
+        const leader = await withLock(join(dir, build ? `takeover-${build}.lock` : 'takeover.lock'), async () => {
           const again = await tryConnect(path)
           if ('socket' in again) {
             again.socket.destroy()
@@ -908,9 +913,17 @@ export class Coordinator {
     })
     if (!listening) return null
     server.unref()
-    // The folder already keeps others out; the socket itself is owner-only too.
-    if (process.platform !== 'win32') await chmod(path, 0o600).catch(() => {})
-    const ino = process.platform === 'win32' ? 0 : (await stat(path)).ino
+    // Synchronous from here until the Leader handles connections, so that none arrives unhandled. The folder already
+    // keeps others out; the socket itself is owner-only too.
+    let ino = 0
+    if (process.platform !== 'win32') {
+      try {
+        chmodSync(path, 0o600)
+      } catch {
+        // Best effort: the folder is what keeps others out.
+      }
+      ino = statSync(path).ino
+    }
     const backend = new LeaderBackend()
     backend.leader = new Leader(this.options.core(), server, path, ino, secret, this.options.idleMs ?? IDLE_MS, {
       granted: (view) => this.granted(view),
