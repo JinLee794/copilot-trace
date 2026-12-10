@@ -184,6 +184,8 @@ export interface RawEvidence {
   redactions: { reasoning: number; secrets: number; truncated: number; binary: number }
   /** True when the source file no longer matches what was imported. */
   sourceChanged?: boolean
+  /** A caveat about what is shown, e.g. that an oversize record was not loaded. */
+  note?: string
   error?: string
 }
 

@@ -165,6 +165,19 @@ function pick(obj: Record<string, unknown>, keys: string[]): Record<string, unkn
   return out
 }
 
+const HIDDEN_FIELD_IN_TEXT = new RegExp(`("(?:${HIDDEN_KEY.source.slice(1, -1)})"\\s*:\\s*)("(?:[^"\\\\]|\\\\.)*"?|[\\[{][\\s\\S]*)`, 'gi')
+
+/**
+ * Text-level counterpart of the key check, for lines that are not valid JSON. A reasoning key whose value is a string
+ * loses the string; one whose value is an array or object loses everything after it, because its extent is unknown.
+ */
+export function withholdHiddenText(text: string, stats?: SanitizeStats): string {
+  return text.replace(HIDDEN_FIELD_IN_TEXT, (_m, key: string) => {
+    if (stats) stats.reasoning++
+    return `${key}"${WITHHELD}"`
+  })
+}
+
 /** True when the object (at any shallow depth) carries a reasoning field. */
 export function hasReasoningFields(data: unknown): boolean {
   if (!data || typeof data !== 'object') return false
