@@ -2,12 +2,13 @@
 // why the analysis says so (with the lines it read), and what the session did there. Everything shown is either read
 // from the repository by a fixed rule or labelled as a heuristic.
 import { useMemo, type ReactElement, type ReactNode } from 'react'
+import { findDistricts, type District } from '@core/arch/districts'
 import { EDGE_STYLE, LENSES, compact, type ReachDirection } from '@core/arch/scene'
 import { TIER_INFO, TIER_ORDER, type ArchEdge, type ArchNode, type CodebaseMap, type Finding } from '@core/arch/types'
 import { plural } from '@core/format'
 import { openChanges, selectChangedFile } from '../actions'
 import { Glyph } from '../components/glyphs'
-import { pickMap, setReach } from '../mapActions'
+import { pickMap, setDistrictOpen, setReach } from '../mapActions'
 import { useTrace, type MapPick } from '../store'
 import { EvidenceList, ProvPill, findingCounts, useOverlay } from './model'
 
@@ -543,6 +544,71 @@ function SeamView({ map, index }: { map: CodebaseMap; index: number }): ReactEle
   )
 }
 
+/** A folder of parts, drawn as one block while it is folded. */
+function DistrictView({ map, index }: { map: CodebaseMap; index: number }): ReactElement {
+  const districts = useMemo(() => findDistricts(map), [map])
+  const open = useTrace((s) => s.archMap.open)
+  const d = districts[index] as District
+  const parts = d.nodes.map((i) => map.nodes[i] as ArchNode)
+  const files = parts.reduce((s, n) => s + n.files, 0)
+  const loc = parts.reduce((s, n) => s + n.loc, 0)
+  const nodes = new Set(d.nodes)
+  const mine = map.findings.map((f, i) => ({ f, i })).filter(({ f }) => f.nodes.some((n) => nodes.has(n)))
+  const isOpen = open.includes(d.id)
+
+  return (
+    <>
+      <Head
+        title={d.name}
+        sub={`${plural(parts.length, 'part')} in ${d.path}`}
+        pills={
+          <>
+            <span className="tag">{TIER_INFO[d.tier].label}</span>
+            <span className="tag">Folder of parts</span>
+          </>
+        }
+      />
+      <p className="note">These parts sit in one folder, so the map draws them as one block and adds up their connections to the rest. Open the district to see each part.</p>
+      <div className="state-actions">
+        <button type="button" className="button" onClick={() => setDistrictOpen(d.id, !isOpen)}>
+          {isOpen ? 'Fold into one block' : 'Open its parts'}
+        </button>
+      </div>
+
+      <Section title="Size" aside={<ProvPill value="derived" />}>
+        <dl className="map-facts">
+          <div>
+            <dt>Parts</dt>
+            <dd>{parts.length}</dd>
+          </div>
+          <div>
+            <dt>Files</dt>
+            <dd>{files}</dd>
+          </div>
+          <div>
+            <dt>Lines</dt>
+            <dd>{compact(loc)}</dd>
+          </div>
+          <div>
+            <dt>Findings</dt>
+            <dd>{mine.length}</dd>
+          </div>
+        </dl>
+      </Section>
+
+      <Section title="Parts">
+        <PartLinks map={map} nodes={d.nodes} />
+      </Section>
+
+      {mine.length > 0 && (
+        <Section title="Findings" aside={<ProvPill value="derived" />}>
+          <FindingLinks map={map} indices={mine.map(({ i }) => i)} />
+        </Section>
+      )}
+    </>
+  )
+}
+
 /* ---------------------------------------------------------------- the panel */
 
 function titleFor(map: CodebaseMap | null, pick: MapPick | null): string {
@@ -558,12 +624,15 @@ function titleFor(map: CodebaseMap | null, pick: MapPick | null): string {
       return 'Entry point'
     case 'interface':
       return 'Seam'
+    case 'district':
+      return 'Folder'
   }
 }
 
 export function MapRight(): ReactElement {
   const map = useTrace((s) => s.archMap.map)
   const pick = useTrace((s) => s.archMap.pick)
+  const districts = useMemo(() => (map ? findDistricts(map) : []), [map])
 
   let body: ReactElement
   if (!map) {
@@ -575,7 +644,8 @@ export function MapRight(): ReactElement {
     const missing =
       (pick.kind === 'node' && gone(map.nodes)) ||
       (pick.kind === 'edge' && gone(map.edges)) ||
-      (pick.kind === 'finding' && gone(map.findings))
+      (pick.kind === 'finding' && gone(map.findings)) ||
+      (pick.kind === 'district' && gone(districts))
     body = (
       <>
         <Back onClick={() => pickMap(null)} />
@@ -589,6 +659,8 @@ export function MapRight(): ReactElement {
           <FindingView map={map} index={pick.index} />
         ) : pick.kind === 'entry' ? (
           <EntryView map={map} index={pick.index} />
+        ) : pick.kind === 'district' ? (
+          <DistrictView map={map} index={pick.index} />
         ) : (
           <SeamView map={map} index={pick.index} />
         )}

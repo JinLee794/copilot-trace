@@ -2,6 +2,7 @@
 // other view (the final review) can embed it. Geometry comes from `layoutScene`; this file draws it, moves the camera
 // and turns clicks and keys into `onPick` calls.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react'
+import { findDistricts, foldMap, foldOverlay } from '@core/arch/districts'
 import type { Overlay } from '@core/arch/overlay'
 import {
   EDGE_STYLE,
@@ -31,6 +32,14 @@ import { findingCounts, focusFor, pickedNode } from './model'
 
 const ZOOM_STEP = 1.3
 const DRAG_SLOP = 4
+/** Above this many connections the scene draws only those of the part you point at, because all of them are unreadable. */
+const QUIET_ABOVE = 30
+/** Scene units kept clear under the whole scene for the pill that says connections are hidden. */
+const QUIET_ROOM = 44
+/** A part this many others depend on gets a badge, since its connections are the ones the quiet scene leaves out. */
+const HUB_FAN_IN = 10
+
+const NO_DISTRICTS: ReadonlySet<string> = new Set()
 
 const points = (list: readonly Pt[]): string => list.map((p) => `${p.x},${p.y}`).join(' ')
 
@@ -59,6 +68,16 @@ export interface MapTrace {
 
 /* ---------------------------------------------------------------- toolbar */
 
+/** What the toolbar needs to offer folding parts into districts. */
+export interface MapGrouping {
+  /** Whether parts are folded into districts now. */
+  on: boolean
+  /** Districts shown as their parts, which can be folded again. */
+  open: ReadonlyArray<{ id: string; name: string }>
+  onToggle: () => void
+  onFold: (id: string) => void
+}
+
 export interface MapToolbarProps {
   map: CodebaseMap
   lens: Lens
@@ -66,13 +85,15 @@ export interface MapToolbarProps {
   showQuality: boolean
   reach: MapTrace | null
   camera: MapCamera
+  /** Left out when the map has no folders to fold. */
+  grouping?: MapGrouping | null
   onLens: (lens: Lens) => void
   onTilt: (tilt: TiltName) => void
   onToggleQuality: () => void
   onClearReach: () => void
 }
 
-export function MapToolbar({ map, lens, tilt, showQuality: quality, reach: trace, camera, onLens, onTilt, onToggleQuality, onClearReach }: MapToolbarProps): ReactElement {
+export function MapToolbar({ map, lens, tilt, showQuality: quality, reach: trace, camera, grouping = null, onLens, onTilt, onToggleQuality, onClearReach }: MapToolbarProps): ReactElement {
   const traced = trace ? map.nodes[trace.node] : undefined
   const hasQuality = map.tiers.includes('quality')
 
@@ -93,6 +114,19 @@ export function MapToolbar({ map, lens, tilt, showQuality: quality, reach: trace
               Clear
             </button>
           </span>
+        )}
+        {grouping?.open.map((d) => (
+          <span key={d.id} className="tag map-open">
+            {d.name} open
+            <button type="button" className="link-button" onClick={() => grouping.onFold(d.id)}>
+              Fold
+            </button>
+          </span>
+        ))}
+        {grouping && (
+          <button type="button" className="chip-toggle" aria-pressed={grouping.on} title="Fold the parts of each folder into one block" onClick={grouping.onToggle}>
+            Folders
+          </button>
         )}
         {hasQuality && (
           <button type="button" className="chip-toggle" aria-pressed={quality} onClick={onToggleQuality}>
@@ -187,9 +221,11 @@ function activityText(a: { reads: number; edits: number; failures: number }): st
 function blockLabel(map: CodebaseMap, b: SceneBlock, counts: { warn: number; all: number }): string {
   const n = map.nodes[b.node]
   if (!n) return ''
-  const bits = [n.name, TIER_INFO[n.tier].label, n.kind === 'component' ? `${plural(n.files, 'file')}, ${n.loc} lines` : n.subtitle]
+  const size = n.parts ? `${plural(n.parts, 'part')}, ${plural(n.files, 'file')}, ${n.loc} lines` : `${plural(n.files, 'file')}, ${n.loc} lines`
+  const bits = [n.name, TIER_INFO[n.tier].label, n.kind === 'component' ? size : n.subtitle]
   if (counts.all > 0) bits.push(plural(counts.all, 'finding'))
   if (n.entryIds.length > 0) bits.push('entry point')
+  if (n.parts) bits.push('a folder of parts; press Enter twice to open it')
   return bits.join('. ')
 }
 
@@ -208,6 +244,13 @@ export interface MapSceneProps {
    * The camera moves to bring them into view when they are not.
    */
   emphasis?: ReadonlySet<number> | null
+  /**
+   * Folds the parts of each folder into one block, a district, so a large repository stays readable. Left out, every part is
+   * drawn. `open` holds the ids of the districts shown as their parts and `onOpen` is told when one should open or fold.
+   * Everything else stays in terms of the real parts: `pick`, `emphasis` and `reach` take part indices, and a district
+   * is picked as `{ kind: 'district', index }` with the index into `findDistricts(map)`.
+   */
+  fold?: { open: ReadonlySet<string>; onOpen: (id: string, open: boolean) => void } | null
   onPick: (pick: MapPick | null) => void
   /** Shows "reading again" over a map that is still on screen. */
   busy?: boolean
@@ -219,16 +262,60 @@ export interface MapSceneProps {
   idPrefix?: string
 }
 
-export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick, reach: trace = null, emphasis = null, onPick, busy = false, notice = null, toolbar, idPrefix = 'map' }: MapSceneProps): ReactElement {
+export function MapScene({
+  map: full,
+  overlay: fullOverlay,
+  lens,
+  tilt,
+  showQuality: quality,
+  pick,
+  reach: fullTrace = null,
+  emphasis = null,
+  fold = null,
+  onPick,
+  busy = false,
+  notice = null,
+  toolbar,
+  idPrefix = 'map'
+}: MapSceneProps): ReactElement {
   const keysId = `${idPrefix}-keys`
+  // Folding happens first: from here on `map` is the picture (districts stand in for their parts) and `folded` says how
+  // to get back to the real parts. With no `fold` it is the map itself.
+  const folding = fold !== null
+  const openIds = fold?.open ?? NO_DISTRICTS
+  const districts = useMemo(() => (folding ? findDistricts(full) : []), [full, folding])
+  const folded = useMemo(() => foldMap(full, districts, openIds), [full, districts, openIds])
+  const map = folded.map
+  const overlay = useMemo(() => (fullOverlay && map !== full ? foldOverlay(fullOverlay, folded) : fullOverlay), [fullOverlay, folded, map, full])
+  const groups = useMemo(() => districts.filter((d) => openIds.has(d.id)).map((d) => ({ id: d.id, label: d.name, nodes: d.nodes.map((n) => folded.of[n]) })), [districts, openIds, folded])
+  const vpick = useMemo((): MapPick | null => {
+    if (!pick) return null
+    const view = pick.kind === 'node' ? folded.of[pick.index] : pick.kind === 'edge' ? folded.edgeOf[pick.index] : pick.kind === 'district' ? folded.district.indexOf(pick.index) : 0
+    if (view === undefined || view < 0) return null
+    return pick.kind === 'district' ? { kind: 'node', index: view } : pick.kind === 'node' || pick.kind === 'edge' ? { kind: pick.kind, index: view } : pick
+  }, [pick, folded])
+  const trace = useMemo(() => (fullTrace && (folded.of[fullTrace.node] ?? -1) >= 0 ? { ...fullTrace, node: folded.of[fullTrace.node] } : null), [fullTrace, folded])
+  const raised = useMemo(() => {
+    if (!emphasis || emphasis.size === 0) return null
+    const out = new Set<number>()
+    for (const n of emphasis) if ((folded.of[n] ?? -1) >= 0) out.add(folded.of[n])
+    return out.size > 0 ? out : null
+  }, [emphasis, folded])
+
   const counts = useMemo(() => findingCounts(map), [map])
-  const scene = useMemo(() => layoutScene(map, sceneOptionsFor(lens, tilt, quality)), [map, lens, tilt, quality])
+  const scene = useMemo(() => layoutScene(map, { ...sceneOptionsFor(lens, tilt, quality), groups }), [map, lens, tilt, quality, groups])
 
   const [hover, setHover] = useState<number | null>(null)
   const [hoverEdge, setHoverEdge] = useState<number | null>(null)
   const [tabStop, setTabStop] = useState(0)
-  const raised = emphasis !== null && emphasis.size > 0 ? emphasis : null
-  const focus = useMemo(() => (raised ? induced(map, raised) : focusFor(map, pick, trace, hover)), [map, raised, pick, trace, hover])
+  const [showAll, setShowAll] = useState(false)
+  const focus = useMemo(() => (raised ? induced(map, raised) : focusFor(map, vpick, trace, hover)), [map, raised, vpick, trace, hover])
+  const quiet = !showAll && scene.edges.length > QUIET_ABOVE
+  // The pill that explains the hidden connections floats over the bottom of the stage, so the whole view leaves room for it.
+  const below = scene.edges.length > QUIET_ABOVE ? QUIET_ROOM : 0
+  // Edges that appear only because the pointer is on a part must not catch the pointer, or they would vanish under it.
+  const hoverOnly = quiet && focus !== null && raised === null && trace === null && vpick === null
+  const drawn = useMemo(() => (quiet ? scene.edges.filter((se) => focus?.edges.has(se.edge)) : scene.edges), [quiet, scene, focus])
 
   const wrap = useRef<HTMLDivElement | null>(null)
   const svg = useRef<SVGSVGElement | null>(null)
@@ -243,7 +330,7 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
   const aspect = size.w > 0 && size.h > 0 ? size.w / size.h : 1.6
 
   // The camera belongs to one scene; a new lens, tilt or map starts from the whole picture again.
-  const fit = useMemo(() => fitView(scene.bounds, aspect), [scene, aspect])
+  const fit = useMemo(() => fitView(scene.bounds, aspect, 28, below), [scene, aspect, below])
   const [cam, setCam] = useState<{ scene: Scene; view: View } | null>(null)
   const view: View = cam && cam.scene === scene ? { ...cam.view, h: cam.view.w / aspect } : fit
   const limits = useMemo(() => ({ minW: fit.w / 8, maxW: fit.w * 2.2 }), [fit])
@@ -290,12 +377,45 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
   useEffect(() => {
     if (!pickKey) return
     const { view: v, scene: s } = live.current
-    const bi = s.blockOfNode[pickedNode(map, pick)] ?? -1
+    const bi = s.blockOfNode[pickedNode(map, vpick)] ?? -1
     const box = s.blocks[bi]?.box
     if (!box) return
     const inside = box.x >= v.x && box.y >= v.y && box.x + box.w <= v.x + v.w && box.y + box.h <= v.y + v.h
     if (!inside) setCam({ scene: s, view: focusView(v, box) })
   }, [pickKey, map])
+
+  // A part chosen from a list, or a connection between two parts of a folded district, opens the district it is in.
+  useEffect(() => {
+    if (!fold || !pick) return
+    const edge = pick.kind === 'edge' ? full.edges[pick.index] : undefined
+    const nodes = pick.kind === 'node' ? [pick.index] : edge && folded.edgeOf[pick.index] < 0 ? [edge.from, edge.to] : []
+    for (const n of nodes) {
+      const d = folded.district[folded.of[n] ?? -1] ?? -1
+      if (d >= 0) fold.onOpen(districts[d].id, true)
+    }
+  }, [pickKey])
+
+  // A district that has just opened fills the view, so its parts can be read.
+  const seenOpen = useRef(openIds)
+  useEffect(() => {
+    const fresh = [...openIds].filter((id) => !seenOpen.current.has(id))
+    seenOpen.current = openIds
+    const group = scene.groups.find((g) => fresh.includes(g.id))
+    if (!group) return
+    const boxes = group.blocks.map((i) => scene.blocks[i].box)
+    const x0 = Math.min(...boxes.map((b) => b.x))
+    const y0 = Math.min(...boxes.map((b) => b.y))
+    const box = { x: x0, y: y0, w: Math.max(...boxes.map((b) => b.x + b.w)) - x0, h: Math.max(...boxes.map((b) => b.y + b.h)) - y0 }
+    const whole = fitView(scene.bounds, aspect, 28, below)
+    let next = fitView(box, aspect, 56)
+    // Two or three parts should not be blown up to fill the stage.
+    const minW = whole.w / 2.5
+    if (next.w < minW) {
+      const k = minW / next.w
+      next = { x: next.x + next.w / 2 - minW / 2, y: next.y + next.h / 2 - (next.h * k) / 2, w: minW, h: next.h * k }
+    }
+    setCam({ scene, view: next })
+  }, [scene])
 
   // So does a new set of raised parts, as a whole.
   const raisedKey = raised ? [...raised].sort((a, b) => a - b).join(',') : ''
@@ -356,6 +476,12 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
     onPick(next)
   }
 
+  /** The selection for a block: a district, or the real part it draws. */
+  const toPick = (block: number): MapPick => {
+    const d = folded.district[block] ?? -1
+    return d >= 0 ? { kind: 'district', index: d } : { kind: 'node', index: folded.members[block]?.[0] ?? block }
+  }
+
   const focusBlock = (index: number): void => {
     const b = scene.blocks[index]
     if (!b) return
@@ -376,7 +502,10 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
     }
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
-      onPick({ kind: 'node', index: b.node })
+      const d = folded.district[b.node] ?? -1
+      // A folded district is selected first and opened by a second Enter.
+      if (d >= 0 && selectedNode === b.node) fold?.onOpen(districts[d].id, true)
+      else onPick(toPick(b.node))
     } else if (e.key === 'Escape' && pick) {
       e.preventDefault()
       onPick(null)
@@ -394,9 +523,9 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
 
   const stop = tabStop < scene.blocks.length ? tabStop : 0
   const session = lens === 'session'
-  const selectedNode = pick?.kind === 'node' ? pick.index : -1
-  const selectedEdge = pick?.kind === 'edge' ? pick.index : -1
-  const showAllLabels = lens === 'flow' && scene.edges.length <= 14
+  const selectedNode = vpick?.kind === 'node' ? vpick.index : -1
+  const selectedEdge = vpick?.kind === 'edge' ? vpick.index : -1
+  const showAllLabels = lens === 'flow' && drawn.length <= 14
   const camera: MapCamera = { zoom, fit: refit }
 
   return (
@@ -432,6 +561,14 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
             ))}
           </g>
 
+          {scene.groups.length > 0 && (
+            <g className="map-floors" aria-hidden="true">
+              {scene.groups.map((g) =>
+                g.polys.map((poly, i) => <polygon key={`${g.id}:${i}`} className="map-floor" data-tier={scene.blocks[g.blocks[0]]?.tier} points={points(poly)} />)
+              )}
+            </g>
+          )}
+
           <g>
             {scene.order.map((bi) => {
               const b = scene.blocks[bi] as SceneBlock
@@ -440,6 +577,7 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
               const act = overlay?.nodes[b.node]
               const level = !session || !act ? undefined : act.edits > 0 ? 'edit' : act.reads > 0 ? 'read' : 'none'
               const dim = focus !== null && !focus.nodes.has(b.node)
+              const district = (folded.district[b.node] ?? -1) >= 0
               return (
                 <g
                   key={b.node}
@@ -447,6 +585,7 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
                   className="map-block"
                   data-tier={b.tier}
                   data-kind={n.kind}
+                  data-district={district ? '' : undefined}
                   data-selected={selectedNode === b.node ? '' : undefined}
                   data-raised={raised?.has(b.node) ? '' : undefined}
                   data-dim={dim ? '' : undefined}
@@ -456,12 +595,28 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
                   tabIndex={bi === stop ? 0 : -1}
                   aria-pressed={selectedNode === b.node}
                   aria-label={blockLabel(map, b, counts[b.node] ?? { warn: 0, all: 0 })}
-                  onClick={(e) => select(e, { kind: 'node', index: b.node })}
+                  onClick={(e) => select(e, toPick(b.node))}
+                  onDoubleClick={
+                    district
+                      ? (e) => {
+                          e.stopPropagation()
+                          fold?.onOpen(districts[folded.district[b.node]].id, true)
+                        }
+                      : undefined
+                  }
                   onKeyDown={(e) => onBlockKey(e, bi)}
                   onFocus={() => setTabStop(bi)}
                   onPointerEnter={() => setHover(b.node)}
                   onPointerLeave={() => setHover(null)}
                 >
+                  {district &&
+                    [2, 1].map((k) => (
+                      <g key={k} className="map-stack" transform={`translate(${k * 5} ${-k * 5})`}>
+                        <polygon className="face face-side" points={points(b.side)} />
+                        <polygon className="face face-front" points={points(b.front)} />
+                        <polygon className="face face-top" points={points(b.top)} />
+                      </g>
+                    ))}
                   <polygon className="face face-side" points={points(b.side)} />
                   <polygon className="face face-front" points={points(b.front)} />
                   <polygon className="face face-top" points={points(b.top)} />
@@ -471,10 +626,12 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
           </g>
 
           <g className="map-edges">
-            {scene.edges.map((se) => {
+            {drawn.map((se) => {
               const e = map.edges[se.edge]
               if (!e) return null
               const dim = focus !== null && !focus.edges.has(se.edge)
+              const sources = folded.edgeSources[se.edge] ?? []
+              const label = `${EDGE_STYLE[e.kind].label}: ${map.nodes[e.from]?.name ?? ''} to ${map.nodes[e.to]?.name ?? ''}${sources.length > 1 ? ` (${sources.length} connections)` : ''}`
               return (
                 <g
                   key={se.edge}
@@ -484,11 +641,13 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
                   data-type-only={e.typeOnly ? '' : undefined}
                   data-selected={selectedEdge === se.edge ? '' : undefined}
                   data-dim={dim ? '' : undefined}
-                  onClick={(ev) => select(ev, { kind: 'edge', index: se.edge })}
+                  data-quiet={hoverOnly ? '' : undefined}
+                  // Several real connections drawn as one have no single inspector page; opening the district shows them.
+                  onClick={(ev) => (sources.length === 1 ? select(ev, { kind: 'edge', index: sources[0] }) : ev.stopPropagation())}
                   onPointerEnter={() => setHoverEdge(se.edge)}
                   onPointerLeave={() => setHoverEdge(null)}
                 >
-                  <title>{`${EDGE_STYLE[e.kind].label}: ${map.nodes[e.from]?.name ?? ''} to ${map.nodes[e.to]?.name ?? ''}`}</title>
+                  <title>{label}</title>
                   <path className="edge-hit" d={se.d} />
                   <path className="edge-line" d={se.d} strokeWidth={se.width} />
                   <polygon className="edge-head" points={points(se.head)} />
@@ -508,6 +667,8 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
               const level = !session || !act ? undefined : act.edits > 0 ? 'edit' : act.reads > 0 ? 'read' : 'none'
               const stat = session && act ? activityText(act) : (b.stat?.text ?? '')
               const changed = session && act ? act.changedFiles : 0
+              const hub = n.kind === 'component' && n.fanIn >= HUB_FAN_IN ? `${n.fanIn} depend on this` : ''
+              const hubWidth = hub.length * 5.8 + 16
               return (
                 <g key={b.node} className="map-tags" data-dim={dim ? '' : undefined} data-act={level}>
                   <text className="map-name" x={b.name.at.x} y={b.name.at.y} textAnchor="middle" dominantBaseline="central">
@@ -540,13 +701,21 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
                       </text>
                     </g>
                   )}
+                  {hub !== '' && (
+                    <g className="map-pin" data-kind="hub" transform={`translate(${(b.front[0].x + b.front[1].x) / 2} ${b.front[0].y + 9})`}>
+                      <rect x={-hubWidth / 2} y="-7" width={hubWidth} height="14" rx="7" />
+                      <text textAnchor="middle" dominantBaseline="central">
+                        {hub}
+                      </text>
+                    </g>
+                  )}
                 </g>
               )
             })}
           </g>
 
           <g className="map-labels" aria-hidden="true">
-            {scene.edges.map((se) => {
+            {drawn.map((se) => {
               const e = map.edges[se.edge]
               if (!e) return null
               const show = showAllLabels || hoverEdge === se.edge || selectedEdge === se.edge || (focus?.edges.has(se.edge) ?? false)
@@ -558,9 +727,42 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
               )
             })}
           </g>
+
+          {fold && scene.groups.length > 0 && (
+            <g className="map-floor-labels">
+              {scene.groups.map((g) => (
+                <g
+                  key={g.id}
+                  className="map-floor-label"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${g.label}, open. Fold it back into one block`}
+                  transform={`translate(${g.labelAt.x + 6} ${g.labelAt.y + 10})`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    fold.onOpen(g.id, false)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return
+                    e.preventDefault()
+                    fold.onOpen(g.id, false)
+                  }}
+                >
+                  <rect x="0" y="-8" width={fitLabel(g.label, 160).length * 6.4 + 34} height="16" rx="8" />
+                  <text x="9" y="0" dominantBaseline="central">
+                    {fitLabel(g.label, 160)}
+                  </text>
+                  <text className="map-floor-x" x={fitLabel(g.label, 160).length * 6.4 + 22} y="0" dominantBaseline="central" textAnchor="middle">
+                    ×
+                  </text>
+                </g>
+              ))}
+            </g>
+          )}
         </svg>
         <p id={keysId} className="sr-only">
           Arrow keys move between parts, Enter selects one, Escape clears the selection, plus and minus zoom, zero fits the whole map. Connections are listed in the inspector for the selected part.
+          {folding && ' A block that stands for a folder of parts opens with a second Enter or a double click.'}
         </p>
         {busy && (
           <p className="map-busy" role="status">
@@ -570,6 +772,14 @@ export function MapScene({ map, overlay, lens, tilt, showQuality: quality, pick,
         {notice && (
           <p className="map-busy map-failed" role="alert">
             {notice}
+          </p>
+        )}
+        {scene.edges.length > QUIET_ABOVE && (
+          <p className="map-quiet" role="status">
+            {quiet ? `${scene.edges.length} connections, hidden until you point at a part.` : `Showing all ${scene.edges.length} connections.`}
+            <button type="button" className="link-button" onClick={() => setShowAll(quiet)}>
+              {quiet ? 'Show all' : 'Hide'}
+            </button>
           </p>
         )}
         <Legend map={map} scene={scene} />

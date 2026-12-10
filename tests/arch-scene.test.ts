@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blockSize, fitLabel, fitView, focusView, induced, layoutScene, LENS_KINDS, neighborBlock, panBy, reach, sceneOptionsFor, zoomAt, type SceneOptions } from '../src/core/arch/scene'
+import { blockSize, blockStat, clusterGroups, fitLabel, fitView, focusView, induced, layoutScene, LENS_KINDS, neighborBlock, panBy, reach, sceneOptionsFor, zoomAt, type SceneOptions } from '../src/core/arch/scene'
 import type { ArchEdge, ArchNode, CodebaseMap, EdgeKind, Tier } from '../src/core/arch/types'
 
 function node(name: string, tier: Tier, over: Partial<ArchNode> = {}): ArchNode {
@@ -62,6 +62,19 @@ describe('layoutScene', () => {
     const first = scene.blocks.filter((b) => b.row === 0)
     const second = scene.blocks.filter((b) => b.row === 1)
     expect(Math.min(...second.map((b) => b.z))).toBeGreaterThan(Math.max(...first.map((b) => b.z)))
+  })
+
+  it('stands a row far enough behind the one in front that tall blocks do not cover the face behind them', () => {
+    const tall = Array.from({ length: 14 }, (_, i) => node(`part-${i}`, 'interface', { files: 30, loc: 50000 }))
+    const scene = layoutScene(mapOf(tall), opts({ tilt: 'steep' }))
+    const front = scene.blocks.filter((b) => b.row === 0)
+    const back = scene.blocks.filter((b) => b.row === 1)
+    const clear = (Math.min(...back.map((b) => b.z)) - (front[0].z + front[0].d)) * scene.ky - Math.max(...front.map((b) => b.h))
+    expect(clear).toBeGreaterThanOrEqual(11.9)
+    // Short blocks do not need the room.
+    const short = layoutScene(mapOf(tall.map((n) => ({ ...n, loc: 20 }))), opts({ tilt: 'steep' }))
+    const gap = (s: typeof scene): number => Math.min(...s.blocks.filter((b) => b.row === 1).map((b) => b.z)) - Math.min(...s.blocks.filter((b) => b.row === 0).map((b) => b.z))
+    expect(gap(short)).toBeLessThan(gap(scene))
   })
 
   it('paints far blocks first, then left to right', () => {
@@ -233,6 +246,13 @@ describe('camera', () => {
     expect(tall.h).toBeGreaterThanOrEqual(bounds.h + 40)
   })
 
+  it('leaves extra room under the scene when asked', () => {
+    const roomy = fitView(bounds, 2, 20, 60)
+    expect(roomy.y + roomy.h - (bounds.y + bounds.h)).toBeCloseTo(20 + 60)
+    expect(roomy.y).toBeCloseTo(bounds.y - 20)
+    expect(roomy.w / roomy.h).toBeCloseTo(2)
+  })
+
   it('zooms about a point so that point stays put, and respects the limits', () => {
     const v = fitView(bounds, 2)
     const at = { x: 100, y: -150 }
@@ -312,8 +332,30 @@ describe('block sizes and labels', () => {
     expect(big.w).toBeGreaterThan(small.w)
     expect(big.h).toBeGreaterThan(small.h)
     expect(small.h).toBeGreaterThanOrEqual(14)
-    expect(big.h).toBeLessThanOrEqual(84)
     expect(big.w).toBeLessThanOrEqual(176)
+  })
+
+  it('keeps the tallest block close to the shortest, so one never hides the name of the one behind it', () => {
+    const small = blockSize(node('x', 'interface', { files: 1, loc: 10 }))
+    const huge = blockSize(node('x', 'interface', { files: 4000, loc: 5_000_000 }))
+    expect(huge.h).toBeLessThanOrEqual(49)
+    expect(huge.h / small.h).toBeLessThan(4)
+    // A typical part (a few thousand lines) is clearly taller than a tiny one.
+    expect(blockSize(node('x', 'interface', { loc: 5000 })).h - blockSize(node('x', 'interface', { loc: 50 })).h).toBeGreaterThan(10)
+  })
+
+  it('says how many parts a district stands for on its front face', () => {
+    const district = node('services', 'services', { files: 35, loc: 3500, parts: 3 })
+    expect(blockStat(district)).toBe('3 parts · 3.5k lines')
+    expect(blockStat(node('x', 'services', { files: 1, loc: 40 }))).toBe('1 file · 40 lines')
+    const scene = layoutScene(mapOf([district]), opts())
+    expect(scene.blocks[0].stat?.text).toBe('3 parts · 3.5k lines')
+  })
+
+  it('moves the members of a group next to each other and leaves the rest in order', () => {
+    const list = [10, 11, 12, 13, 14, 15]
+    clusterGroups(list, new Map([[10, 0], [12, 0], [15, 0], [13, 1], [14, 1]]))
+    expect(list).toEqual([10, 12, 15, 11, 13, 14])
   })
 
   it('widens a block for a long name and shortens a label that does not fit', () => {
