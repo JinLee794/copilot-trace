@@ -1,0 +1,166 @@
+// User-level operations that touch more than one piece of state: opening sessions, comparing a repository, jumping
+// between notable steps. Components call these; they never talk to the bridge directly.
+import type { LoadedSession } from '@core/api'
+import { defaultFilters } from '@core/filters'
+import { WORKTREE_HEAD, type RepoInfo } from '@core/gitTypes'
+import { isQuestion } from '@core/playback'
+import type { TraceStep } from '@core/types'
+import { gitFor, loadDemoSession, native } from './bridge'
+import { playhead, resetPlayhead, seekPos, seekStep } from './playhead'
+import { emptyChanges, getState, setState, type CameraMode } from './store'
+
+function applyLoaded(loaded: LoadedSession): void {
+  const previous = getState().handle
+  if (previous && previous !== loaded.handle) void native?.releaseSession(previous)
+  resetPlayhead()
+  setState({
+    session: loaded.session,
+    handle: loaded.session.source.kind === 'demo' ? null : loaded.handle,
+    repoHint: loaded.repoHint,
+    load: { status: 'idle' },
+    tab: 'process',
+    filters: defaultFilters(),
+    changes: emptyChanges(),
+    dialog: null,
+    announce: `Opened ${loaded.session.source.label}`
+  })
+}
+
+export function openDemo(): void {
+  applyLoaded(loadDemoSession())
+}
+
+export async function openSessionById(id: string, label: string): Promise<void> {
+  if (!native) return
+  setState({ load: { status: 'loading', label }, dialog: null })
+  const result = await native.loadSession(id)
+  if (!result.ok) setState({ load: { status: 'error', message: result.error.message } })
+  else applyLoaded(result.value)
+}
+
+export async function openFileDialog(): Promise<void> {
+  if (!native) return
+  setState({ load: { status: 'loading', label: 'the chosen file' }, dialog: null })
+  const result = await native.pickEventsFile()
+  if (!result.ok) setState({ load: { status: 'error', message: result.error.message } })
+  else if (!result.value) setState({ load: { status: 'idle' } })
+  else applyLoaded(result.value)
+}
+
+export async function refreshSessions(): Promise<void> {
+  if (!native) return
+  const result = await native.listSessions()
+  if (result.ok) setState({ sessions: result.value, sessionsError: null })
+  else setState({ sessionsError: result.error.message })
+}
+
+export function setCameraMode(mode: CameraMode): void {
+  setState({ cameraMode: mode })
+}
+
+export function toggleFollow(): void {
+  setState({ cameraMode: getState().cameraMode === 'follow' ? 'overview' : 'follow' })
+}
+
+/** A step worth stopping at when scanning: a failure, a question, an interruption or a correction. */
+export function isNotable(step: TraceStep): boolean {
+  return step.status === 'failed' || isQuestion(step) || step.op === 'interrupt' || step.flags.some((f) => f.id === 'course-correction')
+}
+
+export function jumpNotable(dir: 1 | -1): void {
+  const { order, steps } = playhead
+  const from = Math.round(playhead.u)
+  for (let p = from + dir; p >= 0 && p < order.length; p += dir) {
+    if (isNotable(steps[order[p]])) {
+      seekPos(p)
+      return
+    }
+  }
+}
+
+export function selectStep(index: number): void {
+  seekStep(index)
+}
+
+/** Selects the first step that touched a file, or the next one after the current step when it already sits on it. */
+export function selectFirstTouch(path: string): void {
+  const { steps } = playhead
+  const hits = steps.flatMap((s, i) => (s.paths.includes(path) ? [i] : []))
+  if (hits.length === 0) return
+  const current = getState().selected ?? -1
+  seekStep(hits.find((i) => i > current) ?? hits[0])
+}
+
+// --- "Final changes": read-only Git comparison -----------------------------------------------------------------------
+
+let compareSeq = 0
+
+/** Best starting comparison for a repository: the integration branch against the checked-out branch, or the uncommitted work when they are the same. */
+function initialRange(repo: RepoInfo): { base: string; head: string } {
+  const base = repo.defaultBase ?? repo.refs.find((r) => r.name !== repo.headRef)?.name ?? ''
+  const head = repo.dirty && base === repo.headRef ? WORKTREE_HEAD : repo.headRef
+  return { base, head }
+}
+
+/** Opens the "Final changes" tab, locating the session's repository the first time. */
+export async function openChanges(): Promise<void> {
+  setState({ tab: 'changes' })
+  const { changes, handle } = getState()
+  if (changes.status !== 'idle') return
+  const git = gitFor(handle)
+  if (!git) {
+    setState({ changes: { ...emptyChanges(), status: 'no-repo' } })
+    return
+  }
+  setState({ changes: { ...emptyChanges(), status: 'loading' } })
+  const found = await git.repoForSession(handle ?? 'demo')
+  if (getState().handle !== handle) return
+  if (!found.ok) setState({ changes: { ...emptyChanges(), status: 'error', error: found.error.message } })
+  else if (!found.value) setState({ changes: { ...emptyChanges(), status: 'no-repo' } })
+  else await adoptRepository(found.value)
+}
+
+/** Lets the person choose a repository folder (the main process shows the dialog; the page never sees the path). */
+export async function chooseRepository(): Promise<void> {
+  const { handle, changes } = getState()
+  const git = gitFor(handle)
+  if (!git) return
+  const picked = await git.pickRepo(handle)
+  if (getState().handle !== handle) return
+  if (!picked.ok) setState({ changes: { ...changes, status: changes.repo ? 'ready' : 'error', error: picked.error.message } })
+  else if (picked.value) await adoptRepository(picked.value)
+}
+
+async function adoptRepository(repo: RepoInfo): Promise<void> {
+  const { base, head } = initialRange(repo)
+  if (!base) {
+    setState({ changes: { ...emptyChanges(), status: 'ready', repo, head } })
+    return
+  }
+  await compareRange(repo, base, head)
+}
+
+/** Compares `base` with `head` (a ref name or the working tree) and shows the result. */
+export async function compareRange(repo: RepoInfo, base: string, head: string): Promise<void> {
+  const { handle } = getState()
+  const git = gitFor(handle)
+  if (!git) return
+  const seq = ++compareSeq
+  setState({ changes: { ...getState().changes, status: 'loading', repo, base, head, error: null } })
+  const result = await git.compare(repo.token, base, head)
+  if (seq !== compareSeq || getState().handle !== handle) return
+  if (!result.ok) {
+    setState({ changes: { status: 'error', repo, base, head, set: null, error: result.error.message, file: null } })
+    return
+  }
+  const previous = getState().changes.file
+  const set = result.value
+  const keep = previous && set.files.some((f) => f.path === previous) ? previous : (set.files[0]?.path ?? null)
+  setState({ changes: { status: 'ready', repo, base, head, set, error: null, file: keep } })
+}
+
+export function selectChangedFile(path: string | null): void {
+  setState({ changes: { ...getState().changes, file: path } })
+}
+
+export { WORKTREE_HEAD }
