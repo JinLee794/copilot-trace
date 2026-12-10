@@ -1,0 +1,329 @@
+/* Story dialogue: a paper speech card and a flat puppet cutout of whoever is speaking, at the left edge of the stage. */
+
+.dlg {
+  --dlg-tilt: -0.6deg;
+  --dlg-tag: var(--sage);
+  position: absolute;
+  bottom: 12px;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  align-items: flex-end;
+  width: min(560px, calc(100% - 16px));
+  pointer-events: none;
+}
+
+.dlg[data-speaker='copilot'] {
+  --dlg-tilt: 0.5deg;
+  --dlg-tag: var(--lavender);
+}
+
+.dlg[data-speaker='session'] {
+  --dlg-tilt: 0.4deg;
+  --dlg-tag: #a9bcf7;
+}
+
+.dlg > * {
+  pointer-events: auto;
+}
+
+/* The stage's breadcrumbs share the bottom edge; the line being said is the better caption. */
+.stage:has(.dlg) .crumbs {
+  display: none;
+}
+
+.dlg-speaker {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  width: 88px;
+  height: 106px;
+  margin: 0 -8px -12px 4px;
+  animation: dlg-enter 320ms var(--ease) both;
+}
+
+.dlg-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform-origin: 40% 100%;
+}
+
+.dlg-art-copilot {
+  position: relative;
+}
+
+.dlg-art-copilot > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.dlg-art-face {
+  position: absolute;
+  top: 10px;
+  left: 15px;
+}
+
+.dlg-ticks {
+  opacity: 0;
+}
+
+.dlg[data-typing] .dlg-ticks {
+  animation: dlg-tick 460ms steps(2, jump-none) infinite;
+}
+
+.dlg[data-typing] .dlg-art {
+  animation: dlg-talk 300ms ease-in-out infinite alternate;
+}
+
+.dlg-box {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-bottom: 6px;
+  padding: 19px 16px 10px;
+  border-radius: 14px;
+  background:
+    radial-gradient(rgba(42, 47, 69, 0.06) 0.7px, transparent 0.9px) 0 0 / 7px 7px,
+    linear-gradient(170deg, #fffdf7, #f8f0dd);
+  color: var(--charcoal);
+  box-shadow:
+    0 0 0 4px #fffdf8,
+    0 0 0 5px rgba(42, 47, 69, 0.14),
+    6px 10px 16px rgba(5, 8, 20, 0.38);
+  transform: rotate(var(--dlg-tilt));
+  cursor: default;
+  animation: dlg-in 260ms var(--ease) both;
+}
+
+.dlg[data-typing] .dlg-box {
+  cursor: pointer;
+}
+
+.dlg-box:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 8px;
+}
+
+/* The tail points back at the speaker's mouth. It comes before the card, so the card covers its inner half and the
+   die-cut edge reads as one piece. */
+.dlg-tail {
+  position: absolute;
+  bottom: 38px;
+  left: 76px;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  background: #fffaee;
+  box-shadow:
+    0 0 0 4px #fffdf8,
+    0 0 0 5px rgba(42, 47, 69, 0.14),
+    2px 4px 6px rgba(5, 8, 20, 0.25);
+  transform: rotate(45deg);
+  animation: dlg-fade 260ms var(--ease) both;
+}
+
+.dlg-tag {
+  position: absolute;
+  top: -13px;
+  left: 14px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 10px 4px;
+  border: 0;
+  border-radius: 7px 7px 7px 2px;
+  background: var(--dlg-tag);
+  color: #161a2c;
+  font: 800 11px/1.2 var(--font);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  box-shadow:
+    0 0 0 2.5px #fffdf8,
+    2px 4px 7px rgba(5, 8, 20, 0.32);
+  cursor: pointer;
+  transform: rotate(-1.6deg);
+}
+
+.dlg-tag:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.dlg-tag:focus-visible {
+  outline: 2px solid var(--indigo-ink);
+  outline-offset: 3px;
+}
+
+.dlg-when {
+  font-family: var(--mono);
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.dlg-text,
+.dlg-full {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.dlg-text {
+  max-height: 8.8em;
+  overflow: hidden;
+}
+
+.dlg-ghost {
+  visibility: hidden;
+}
+
+.dlg-full {
+  max-height: min(280px, 42vh);
+  padding-right: 4px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 13.5px;
+}
+
+.dlg-full:focus-visible {
+  outline: 2px solid var(--indigo-ink);
+  outline-offset: 2px;
+}
+
+.dlg-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 8px;
+  color: var(--charcoal-soft);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.dlg-why {
+  min-width: 0;
+}
+
+.dlg-prov {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.dlg-prov[data-prov='recorded'] {
+  border-color: #6aa577;
+  background: rgba(143, 207, 153, 0.2);
+  color: #24582f;
+}
+
+/* Dashed, like every other heuristic in the app: the moment was guessed, the words were recorded. */
+.dlg-prov[data-prov='heuristic'] {
+  border-style: dashed;
+  border-color: #b07a10;
+  background: rgba(242, 184, 75, 0.16);
+  color: #6b4700;
+}
+
+.dlg-more {
+  margin-left: auto;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--indigo-ink);
+  font: 700 12px/1.3 var(--font);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.dlg-more:focus-visible {
+  outline: 2px solid var(--indigo-ink);
+  outline-offset: 2px;
+}
+
+/* On the review board the box sits in the strip the fitted board leaves free at the bottom. */
+.dlg[data-place='board'] {
+  bottom: 6px;
+  width: min(620px, calc(100% - 16px));
+}
+
+.dlg[data-place='board'] .dlg-box {
+  padding-bottom: 8px;
+}
+
+/* The board shares the canvas with the islands: two lines at most, the rest is behind Show all. */
+.dlg[data-place='board'] .dlg-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.dlg[data-place='board'] .dlg-foot {
+  margin-top: 5px;
+}
+
+@keyframes dlg-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) rotate(calc(var(--dlg-tilt) - 1.5deg)) scale(0.97);
+  }
+}
+
+@keyframes dlg-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dlg-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-28px) rotate(-6deg);
+  }
+}
+
+@keyframes dlg-talk {
+  to {
+    transform: translateY(-1.5px) rotate(-1.4deg);
+  }
+}
+
+@keyframes dlg-tick {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+html[data-motion='reduce'] .dlg-speaker,
+html[data-motion='reduce'] .dlg-box,
+html[data-motion='reduce'] .dlg-tail,
+html[data-motion='reduce'] .dlg .dlg-art,
+html[data-motion='reduce'] .dlg .dlg-ticks {
+  animation: none;
+}
+
+/* A beat with a Copilot line attached: a small speech mark on its chip. */
+.beat-chip-note {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-left: 2px;
+  border-radius: 50%;
+  background: var(--lavender);
+  color: #161a2c;
+}

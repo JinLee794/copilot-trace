@@ -5,7 +5,9 @@ import { formatBytes, plural } from '@core/format'
 import { isQuestion } from '@core/playback'
 import { basename } from '@core/paths'
 import { resetFilters, setCameraMode } from '../actions'
+import { DialogueAnnouncer, DialogueBox } from '../components/Dialogue'
 import { EventList } from '../components/LeftPanel'
+import { useLineAt } from '../dialogue'
 import { Glyph } from '../components/glyphs'
 import type { Derived } from '../derived'
 import { stepLabel } from '../labels'
@@ -267,6 +269,17 @@ function EmptyState({ derived }: { derived: Derived }): ReactElement {
   )
 }
 
+/** The recorded line at the playhead, if the playhead is at one. Scrubbing shows the line for wherever it lands. */
+function StageDialogue({ derived }: { derived: Derived }): ReactElement {
+  const line = useLineAt(derived.order)
+  return (
+    <>
+      <DialogueAnnouncer line={line} />
+      {line && <DialogueBox key={line.id} line={line} t0={derived.t0} place="stage" />}
+    </>
+  )
+}
+
 function StoryTitle(): ReactElement | null {
   const tab = useTrace((s) => s.tab)
   const file = useTrace((s) => s.changes.file)
@@ -302,6 +315,7 @@ export function Stage({ derived }: { derived: Derived }): ReactElement {
       <Backdrop />
       {showScene && <Diorama derived={derived} stage={ref} onContextLost={setLost} />}
       {showScene && !empty && <Breadcrumbs derived={derived} />}
+      {showScene && !empty && <StageDialogue derived={derived} />}
       {!showScene && !empty && (
         <div className="stage-list">
           {view === 'scene' && (

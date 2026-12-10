@@ -8,6 +8,12 @@ The app opens on a clearly labelled fictional demo. To inspect real data, use **
 
 Directory lanes are drawn as stepped paper platform islands; island heights are decorative only. The earlier continuous-lane look is kept for comparison in `docs/screenshot-demo-before-platforms.png`.
 
+The replay opens with the request that started the session. A flat paper profile at the left edge of the stage says it in a dialogue box, and the Copilot cutout says short verbatim lines from its own recorded messages at a few notable moments.
+
+![The kickoff request in a paper dialogue box at the start of the fictional demo](docs/showcase/dialogue-kickoff.png)
+
+![A Copilot line, quoted from its recorded message right after a failed test run, while Follow replays the fictional demo](docs/showcase/dialogue-copilot.png)
+
 ### More views
 
 **Final changes** opens on a review board: changed areas of the repository as paper islands, a summary of what changed and how the session went about it, and the recorded beats.
@@ -27,6 +33,7 @@ The earlier Final changes view, a per-file replay, is kept for comparison in `do
 ## What works
 
 - Replay, pause, scrub, step, change speed, follow the playhead, and jump between notable events.
+- Read the session as a story: the kickoff request and each later request appear in a paper dialogue box spoken by a profile cutout, and the Copilot cutout speaks about one sentence quoted verbatim from its own recorded messages (or `report_intent` text, when the log has it) at a few moments: its first reply to a request, right after a failure, before a retry, after an answered question, before the first edit in a new area, before a new kind of step, and its last message. Which messages get a box is a **Heuristic**, said on each box; the words are **Recorded**. Stretches with no public message get no box, reasoning fields are never read, and nothing is paraphrased or generated. Lines are rate-limited and deduplicated, end at a recorded question, follow the playhead when you scrub, type out at a readable pace (click, Enter or Space shows the whole line; reduced motion shows it at once), and are announced politely to screen readers. Long requests are cut at a word with **Show all**; the tag opens the whole recorded message in the inspector. **Pause at dialogue** (Display settings) stops playback where a line begins: in Follow by default, or always, or never. The review board opens with the kickoff request and marks the beats that carry a Copilot line.
 - Explore the same selection in the paper diorama or a flat list. Use search and filters for event kinds, failures, quiet intervals and file types.
 - Inspect sanitized raw evidence and line references. The import report calls out malformed, oversized and unsupported records.
 - Compare a selected repository's base/head and working tree in **Final changes**. The app marks files named by recorded steps; it does not invent attribution for other changes.
@@ -106,6 +113,7 @@ With Replies shown, the UI timeline reached 15,015 visible steps (11,698 with th
 - Session parsing is best-effort against the event shapes currently recognized by the importer; unknown types are surfaced, not interpreted.
 - `subagent.*` event schemas have not been independently verified. Oversized records are reported but not fully retained.
 - Non-UTF-8 Git paths are unsupported. Windows has not been tested; Git pager hardening was tested on macOS.
+- Dialogue moments are picked by fixed rules from the order of recorded steps, not by understanding the text; a line shows what Copilot wrote at that point, not why it acted. Only one line is up at a time, and in Overview a box can sit over cards at the front of the stage. `toolRequests[].intentionSummary` is not used.
 - The minimum window size (960 × 620) is functional but leaves a short scene viewport.
 - Three.js currently emits an upstream `THREE.Clock` deprecation warning through React Three Fiber; it does not prevent rendering.
 

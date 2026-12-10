@@ -158,7 +158,7 @@ export function directoryArea(path: string): { key: string; label: string } {
   return { key: `dir:${dir}`, label: dir }
 }
 
-function beatKindOf(step: TraceStep): BeatKind | null {
+export function beatKindOf(step: TraceStep): BeatKind | null {
   if (step.kind === 'quiet' || isHousekeeping(step)) return null
   switch (step.kind) {
     case 'prompt':

@@ -9,6 +9,7 @@ import './styles/stage.css'
 import './styles/dialogs.css'
 import './styles/map.css'
 import './styles/review.css'
+import './styles/dialogue.css'
 
 // The fictional demo is always what opens first; real sessions are chosen from the picker.
 openDemo()

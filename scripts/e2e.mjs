@@ -304,6 +304,47 @@ const inspector = () =>
     }
   })
 
+/** The dialogue box in a region (the replay stage or the review board), or null when no line is up. */
+const dialogue = (scope = 'section.stage') =>
+  page.evaluate((where) => {
+    const region = document.querySelector(where)
+    const el = region?.querySelector('.dlg')
+    if (!el) return null
+    const text = (selector) => el.querySelector(selector)?.textContent?.trim() ?? ''
+    const rect = (node) => {
+      const r = node.getBoundingClientRect()
+      return { x: r.x, y: r.y, r: r.right, b: r.bottom }
+    }
+    const body = el.querySelector('.dlg-text')
+    const all = body?.textContent ?? ''
+    const ghost = body?.querySelector('.dlg-ghost')?.textContent ?? ''
+    return {
+      speaker: el.dataset.speaker,
+      typing: el.hasAttribute('data-typing'),
+      open: el.hasAttribute('data-open'),
+      tag: text('.dlg-tag').replace(/\s+/g, ' '),
+      text: all.trim(),
+      typed: all.trim().length - ghost.length,
+      // Layout height, not the bounding box: the box is tilted, and a rotated box has a taller bounding rectangle.
+      lines: body ? Math.round(body.offsetHeight / parseFloat(getComputedStyle(body).lineHeight)) : 0,
+      prov: text('.dlg-prov'),
+      why: text('.dlg-why'),
+      more: text('.dlg-more'),
+      full: el.querySelector('.dlg-full')?.textContent ?? '',
+      announced: region.querySelector('p[aria-live="polite"]')?.textContent?.trim() ?? '',
+      box: rect(el.querySelector('.dlg-box')),
+      stage: rect(region)
+    }
+  }, scope)
+const inside = (a, b) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.r <= b.r + 1 && a.b <= b.b + 1
+
+async function setting(group, name) {
+  await page.click('button[aria-label="Display settings"]')
+  await page.click(`[role="group"][aria-label="${group}"] button:text-is("${name}")`)
+  await page.keyboard.press('Escape')
+}
+const setMotion = (name) => setting('Motion', name)
+
 const chip = (name) => page.locator('[role="toolbar"][aria-label="Filters"] .chip', { hasText: name })
 const toggle = (name) => page.locator('[role="toolbar"][aria-label="Filters"] .filter-toggle', { hasText: name })
 const tabButton = (name) => page.locator('nav[aria-label="Views"] button', { hasText: name })
@@ -461,6 +502,133 @@ async function run() {
     await sample('overview, idle', 1500)
     equal((await perf()).frames, before, 'frames drawn while nothing moved')
   })
+
+  console.log('\nStory dialogue on the fictional demo')
+
+  await demoCheck('the kickoff prompt opens the replay in a dialogue box, as recorded text cut at a word', async () => {
+    const line = await until(() => dialogue(), (d) => d?.speaker === 'user', 'the kickoff dialogue at the start')
+    expectAll([
+      [`the tag reads "${line.tag}"`, /^You asked\s*00:0\d$/.test(line.tag)],
+      [`the provenance reads "${line.prov}"`, line.prov === 'Recorded'],
+      [`the footnote reads "${line.why}"`, /started the session/.test(line.why)],
+      [`the excerpt reads "${line.text}"`, line.text.startsWith('People keep getting signed out') && line.text.endsWith('…')],
+      ['a long prompt has no Show all control', line.more === 'Show all'],
+      [`the announcer reads "${line.announced}"`, line.announced.startsWith('You asked: People keep getting signed out')],
+      [`the box leaves the stage (${JSON.stringify(line.box)} in ${JSON.stringify(line.stage)})`, inside(line.box, line.stage)]
+    ])
+    await page.click('section.stage .dlg-more')
+    const open = await until(() => dialogue(), (d) => d?.open && d.full.length > 0, 'the whole prompt')
+    const shown = line.text.slice(0, -1)
+    expectAll([
+      ['the whole prompt does not start with the excerpt', open.full.replace(/\s+/g, ' ').startsWith(shown)],
+      ['the excerpt was cut inside a word', /\s/.test(open.full.replace(/\s+/g, ' ').charAt(shown.length))],
+      ['the pasted error is not kept as plain text', open.full.includes('\n') && open.full.length > line.text.length * 2],
+      [`the open box leaves the stage (${JSON.stringify(open.box)})`, inside(open.box, open.stage)]
+    ])
+    await page.click('section.stage .dlg-more')
+    await until(() => dialogue(), (d) => !d?.open, 'Show less')
+  })
+
+  await demoCheck('stepping types out a Copilot line from its own message; a click shows it whole; scrubbing back finds the kickoff', async () => {
+    await setMotion('Full')
+    await page.selectOption('select[aria-label="Playback speed"]', '1')
+    await press('ArrowRight')
+    await press('ArrowRight')
+    const typing = await until(() => dialogue(), (d) => d?.speaker === 'copilot', 'a Copilot line two steps in', 4000)
+    expectAll([
+      ['the line is not being typed out', typing.typing && typing.typed < typing.text.length],
+      [`the tag reads "${typing.tag}"`, /^Copilot said\s*00:0\d$/.test(typing.tag)],
+      [`the provenance reads "${typing.prov}"`, typing.prov === 'Heuristic moment'],
+      [`the footnote reads "${typing.why}"`, typing.why === 'First message after the request'],
+      [`the line reads "${typing.text}"`, typing.text === "I'll start by finding where sessions get their expiry."]
+    ])
+    await page.click('section.stage .dlg-text')
+    const whole = await until(() => dialogue(), (d) => d && !d.typing, 'a click to show the whole line', 600)
+    equal(whole.typed, whole.text.length, 'characters shown after the click')
+    await press('Home')
+    await until(() => dialogue(), (d) => d?.speaker === 'user', 'Home to bring back the kickoff')
+    const box = await page.locator('.timeline[role="slider"]').boundingBox()
+    await page.mouse.click(box.x + box.width * 0.62, box.y + box.height / 2)
+    const scrubbed = await until(slider, (s) => s.now > 10, 'a click on the timeline to scrub past the middle')
+    const there = await dialogue()
+    assert(there === null || there.speaker !== 'user', `The kickoff is still up at position ${scrubbed.now}.`)
+    await press('Home')
+    await until(() => dialogue(), (d) => d?.speaker === 'user', 'scrubbing back to bring back the kickoff')
+    await setMotion('System')
+  })
+
+  await demoCheck('the dialogue tag opens the recorded message in the inspector, even though replies are filtered out', async () => {
+    await press('ArrowRight')
+    await press('ArrowRight')
+    await until(() => dialogue(), (d) => d?.speaker === 'copilot', 'the first Copilot line')
+    await page.click('section.stage .dlg-tag')
+    const ins = await until(inspector, (i) => /Opened from the dialogue/.test(i?.text ?? ''), 'the inspector to show the message behind the line')
+    assert(/sessions get their expiry/.test(ins.text), `The inspector shows "${ins.title}" instead of the recorded message.`)
+    await press('ArrowRight')
+    await until(inspector, (i) => !/Opened from the dialogue/.test(i?.text ?? ''), 'moving the playhead to return the inspector to the selected step')
+  })
+
+  await demoCheck('with reduced motion a line appears whole at once', async () => {
+    await setMotion('Reduced')
+    for (let i = 0; i < 27 && !/failed step/.test((await dialogue())?.why ?? ''); i++) await press('ArrowRight')
+    const line = await until(() => dialogue(), (d) => d?.speaker === 'copilot' && /failed step/.test(d.why), 'the line after the failed test run, seen for the first time', 1500)
+    expectAll([
+      ['the line is still being typed', !line.typing],
+      [`only ${line.typed} of ${line.text.length} characters show`, line.typed === line.text.length]
+    ])
+    await setMotion('System')
+  })
+
+  await demoCheck('playing in Follow pauses where a Copilot line begins and resumes on Play; the setting turns it off', async () => {
+    await page.selectOption('select[aria-label="Playback speed"]', '8')
+    await press('2')
+    await page.click('button[aria-label="Play"]')
+    await page.waitForSelector('button[aria-label="Play"]', { timeout: 20000 })
+    const stopped = await slider()
+    const line = await dialogue()
+    expectAll([
+      [`playback stopped at position ${stopped.now} without a Copilot line`, line?.speaker === 'copilot'],
+      ['playback ran on to the recorded question instead', !(await asking())],
+      [`playback stopped at the end (${stopped.now})`, stopped.now < stopped.max]
+    ])
+    await page.click('button[aria-label="Play"]')
+    await until(slider, (s) => s.now > stopped.now, 'Play to carry on past the dialogue stop')
+    await page.click('button[aria-label="Pause"]').catch(() => {})
+    await press('Home')
+    await setting('Pause at dialogue', 'Never')
+    await page.click('button[aria-label="Play"]')
+    await until(asking, (v) => v === true, 'playback to run on to the recorded question', 30000)
+    await setting('Pause at dialogue', 'In Follow')
+    await press('1')
+  })
+
+  await demoCheck('the review board opens with the kickoff line and marks the beats that carry a Copilot note', async () => {
+    await tabButton('Final changes').click()
+    await page.waitForSelector('.cf-row')
+    if (await page.$('button.review-back')) await page.click('button.review-back')
+    await page.waitForSelector('svg.review-svg [id^="ri-"]')
+    await press('Home')
+    await until(() => dialogue('.review-canvas'), (d) => d?.speaker === 'user', 'the opening line on the board')
+    await page.click('.review-canvas .dlg-text')
+    await sleep(500)
+    const opening = await dialogue('.review-canvas')
+    const islands = await page.$$eval('svg.review-svg [id^="ri-"]', (els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, r: r.right, b: r.bottom })))
+    const hit = islands.filter((i) => i.x < opening.box.r && i.r > opening.box.x && i.y < opening.box.b && i.b > opening.box.y + 24)
+    expectAll([
+      [`the opening tag reads "${opening.tag}"`, /^You asked/.test(opening.tag)],
+      [`the board line is ${opening.lines} lines tall in a ${Math.round(opening.box.r - opening.box.x)} px box: "${opening.text}"`, opening.lines <= 2],
+      [`the opening line covers ${hit.length} islands`, hit.length === 0]
+    ])
+    const noted = await page.$$('.beat-chip[data-note]')
+    assert(noted.length >= 3, `Only ${noted.length} beats carry a Copilot note.`)
+    await noted[1].click()
+    const note = await until(() => dialogue('.review-canvas'), (d) => d?.speaker === 'copilot', 'the note of the picked beat')
+    assert(note.prov === 'Heuristic moment' && note.why.length > 0, `The note has no heuristic label: ${JSON.stringify(note)}`)
+    await noted[1].click()
+    await until(() => page.$$('.beat-chip[aria-pressed="true"]'), (p) => p.length === 0, 'a second click to let go of the beat')
+  })
+
+  console.log('\nReplay on the fictional demo')
 
   await demoCheck('transport: play, pause, step, jump and scrub', async () => {
     await page.selectOption('select[aria-label="Playback speed"]', '8')
@@ -1035,6 +1203,25 @@ async function run() {
       await page.click('button.review-back')
       await page.waitForSelector('section[aria-label="Review summary"]')
     })
+
+    await demoCheck(`dialogue screenshots: the kickoff and a Copilot line mid-session -> ${showcaseDir}`, async () => {
+      await until(() => dialogue(), (d) => d?.speaker === 'user', 'the kickoff dialogue')
+      await page.click('section.stage .dlg-text')
+      await settled()
+      await sleep(600)
+      await page.screenshot({ path: join(showcaseDir, 'dialogue-kickoff.png'), scale: 'css' })
+      await press('2')
+      for (let i = 0; i < 27 && !/failed step/.test((await dialogue())?.why ?? ''); i++) await press('ArrowRight')
+      const line = await until(() => dialogue(), (d) => d?.speaker === 'copilot' && /failed step/.test(d.why), 'the Copilot line after the failed test run')
+      await page.click('section.stage .dlg-text')
+      await settled()
+      await sleep(600)
+      const text = await page.evaluate(() => document.body.innerText)
+      assert(!text.includes(work) && !text.includes(homedir()), 'A local path is visible in the dialogue screenshot.')
+      await page.screenshot({ path: join(showcaseDir, 'dialogue-copilot.png'), scale: 'css' })
+      assert(line.text.length > 0, 'The Copilot line is empty.')
+      await press('1')
+    })
   }
 
   await demoCheck('rendering measurements while playing (informational)', async () => {
@@ -1043,12 +1230,14 @@ async function run() {
     await sleep(500)
     await sample('overview, playing at 1x', 2200)
     await page.click('button[aria-label="Pause"]')
+    await setting('Pause at dialogue', 'Never')
     await press('2')
     await settled()
     await page.click('button[aria-label="Play"]')
     await sleep(500)
     await sample('follow, playing at 1x', 2200)
     await page.click('button[aria-label="Pause"]')
+    await setting('Pause at dialogue', 'In Follow')
     await press('1')
     const rows = perfRows.filter((r) => /playing/.test(r.label))
     for (const row of rows) assert(Number(row.drawCalls) < 150 && Number(row.triangles) < 80000, `${row.label}: implausible ${row.drawCalls} draw calls / ${row.triangles} triangles`)
@@ -1092,6 +1281,9 @@ async function run() {
         }
       }
       if (l.regions.stage) items.push([`the scene is only ${Math.round(l.regions.stage.h)} px tall`, l.regions.stage.h >= 200])
+      const line = await dialogue()
+      items.push(['the kickoff dialogue is missing', line !== null])
+      if (line) items.push([`the dialogue box leaves the stage (${JSON.stringify(line.box)} in ${JSON.stringify(line.stage)})`, inside(line.box, line.stage)])
       expectAll(items)
     })
   }

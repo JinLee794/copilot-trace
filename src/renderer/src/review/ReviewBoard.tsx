@@ -7,14 +7,20 @@ import { fitLabel, fitView, focusView, zoomAt, type Box, type Pt, type View } fr
 import { plural } from '@core/format'
 import { basename } from '@core/paths'
 import { BEAT_INFO, CHANGE_INFO, type AreaFile, type Beat, type Review } from '@core/review'
+import { beatNotes, requestLine, type DialogueLine } from '@core/dialogue'
 import { CARD, chapterRoute, ISLAND_HEIGHT, islandTop, project, type Board, type Island } from '@core/reviewBoard'
 import { selectChangedFile } from '../actions'
+import { DialogueAnnouncer, DialogueBox } from '../components/Dialogue'
 import { Glyph, type GlyphName } from '../components/glyphs'
+import { useDerived } from '../derived'
+import { useDialogue, useLineAt } from '../dialogue'
 import { paintAvatarSheet, type Mood } from '../scene/paint'
 import { reducedMotion, useTrace } from '../store'
 import { ensureReviewMap, pickBeat, pickReview, setReviewCenter, useCurrentBeat, type ReviewModel } from './model'
 
 const ZOOM_STEP = 1.3
+/** Screen pixels the fitted board leaves free at the bottom for the dialogue box. */
+const DIALOGUE_STRIP = 112
 const DRAG_SLOP = 4
 const FOLDER_TIERS = ['interface', 'bridge', 'services', 'shared'] as const
 
@@ -332,8 +338,18 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
+  const derived = useDerived()
+  const lines = useDialogue()
+  const notes = useMemo(() => beatNotes(lines, review.beats), [lines, review])
+  const playLine = useLineAt(derived.order)
   const aspect = size.w > 0 && size.h > 0 ? size.w / size.h : 1.6
-  const fit = useMemo(() => fitView(board.bounds, aspect, 24), [board, aspect])
+  // With dialogue, the board is fitted above a strip at the bottom, so the box does not cover islands until you pan.
+  const strip = lines.length > 0 && size.h > DIALOGUE_STRIP * 2.2 ? DIALOGUE_STRIP : 0
+  const fit = useMemo(() => {
+    if (strip === 0) return fitView(board.bounds, aspect, 24)
+    const above = fitView(board.bounds, size.w / (size.h - strip), 24)
+    return { ...above, h: above.w / aspect }
+  }, [board, aspect, strip, size])
   const [cam, setCam] = useState<{ board: Board; view: View } | null>(null)
   const view: View = cam && cam.board === board ? { ...cam.view, h: cam.view.w / aspect } : fit
   const limits = useMemo(() => ({ minW: fit.w / 6, maxW: fit.w * 2 }), [fit])
@@ -373,6 +389,9 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
   const focusing = pick !== null
   const chapter = beat ? review.chapters[beat.chapter] : undefined
   const route = useMemo(() => (chapter ? chapterRoute(chapter.beats.map((b) => review.beats[b]?.areas ?? [])) : []), [chapter, review])
+  // A picked beat speaks for itself: its request, or the Copilot line attached to it. Otherwise the playhead decides.
+  const line: DialogueLine | null =
+    pick?.kind === 'area' ? null : pick?.kind === 'beat' ? (requestLine(lines, review.beats[pick.index]) ?? notes.get(pick.index) ?? null) : playLine
   const avatarArea = beat?.areas.find((k) => board.byKey.has(k)) ?? null
   const avatarIsland = avatarArea !== null ? board.islands[board.byKey.get(avatarArea)!] : null
 
@@ -545,8 +564,10 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
             {avatarIsland && !pickedArea && <Avatar at={islandTop(board, avatarIsland, CARD.h + 18)} mood={moodOf(beat)} />}
           </svg>
         )}
+        <DialogueAnnouncer line={line} />
+        {line && <DialogueBox key={line.id} line={line} t0={derived.t0} place="board" />}
       </div>
-      <Journey review={review} current={current} />
+      <Journey review={review} current={current} notes={notes} />
     </section>
   )
 }
@@ -583,7 +604,7 @@ function Legend(): ReactElement {
 }
 
 /** The recorded journey as chapters of beats. Clicking a beat moves the playhead there; the timeline below follows. */
-function Journey({ review, current }: { review: Review; current: number }): ReactElement {
+function Journey({ review, current, notes }: { review: Review; current: number; notes: ReadonlyMap<number, DialogueLine> }): ReactElement {
   const pick = useTrace((s) => s.reviewPick)
   const motion = useTrace((s) => s.motion)
   const list = useRef<HTMLOListElement | null>(null)
@@ -611,6 +632,7 @@ function Journey({ review, current }: { review: Review; current: number }): Reac
               {c.beats.map((b) => {
                 const beat = review.beats[b]
                 if (!beat) return null
+                const note = notes.get(b)
                 return (
                   <li key={beat.id}>
                     <button
@@ -621,12 +643,19 @@ function Journey({ review, current }: { review: Review; current: number }): Reac
                       data-fail={beat.failures > 0 || undefined}
                       aria-current={b === current ? 'step' : undefined}
                       aria-pressed={b === picked}
-                      title={`${BEAT_INFO[beat.kind].label}: ${beat.title}`}
+                      data-note={note ? '' : undefined}
+                      title={`${BEAT_INFO[beat.kind].label}: ${beat.title}${note ? `\nCopilot said: ${note.excerpt}` : ''}`}
                       onClick={() => (b === picked ? pickReview(null) : pickBeat(review, b))}
                     >
                       <Glyph name={BEAT_GLYPH[beat.kind]} size={12} />
                       <span className="beat-chip-text">{beat.kind === 'edit' || beat.kind === 'explore' ? `${BEAT_INFO[beat.kind].label} ${beat.paths.length > 1 ? plural(beat.paths.length, 'file') : basename(beat.paths[0] ?? '') || ''}`.trim() : beat.title}</span>
                       {beat.steps.length > 1 && <span className="beat-chip-n">{beat.steps.length}</span>}
+                      {note && (
+                        <span className="beat-chip-note">
+                          <Glyph name="bubble" size={11} />
+                          <span className="sr-only">, with a recorded Copilot line</span>
+                        </span>
+                      )}
                     </button>
                   </li>
                 )

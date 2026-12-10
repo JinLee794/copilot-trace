@@ -239,8 +239,8 @@ class DemoLog {
     })
   }
 
-  say(seconds: number, content: string): this {
-    return this.at(seconds).event('assistant.message', { content, toolRequests: [] })
+  say(seconds: number, content: string, phase: 'commentary' | 'final_answer' = 'commentary'): this {
+    return this.at(seconds).event('assistant.message', { content, toolRequests: [], phase })
   }
 
   toString(): string {
@@ -279,7 +279,17 @@ export function buildDemoLog(): string {
     context: { cwd: DEMO_CWD }
   })
   log.at(3.2).event('user.message', {
-    content: 'People keep getting signed out in the middle of a task. Can you make the session refresh itself before it expires?',
+    content: [
+      'People keep getting signed out in the middle of a task. Can you make the session refresh itself before it expires?',
+      '',
+      'Support says it mostly happens to people filling in long forms: the session runs out after 30 minutes and the next save fails. Keep the 30-minute length unless there is a good reason to change it, add tests for the refresh, and please leave the login flow alone.',
+      '',
+      'This is what the client logs when it happens:',
+      '```',
+      'POST /api/forms/draft 401 Unauthorized',
+      '{"error":"expired","expiresAt":1767225600000}',
+      '```'
+    ].join('\n'),
     source: 'user'
   })
   log.at(4).event('assistant.turn_start', { turnId: '0' })
@@ -424,7 +434,7 @@ routes.post('/session/refresh', (req) => {
   log.tool('c23', 'edit', { path: abs(s.config.path), old_str: `  "sessionMinutes": 30\n`, new_str: `  "sessionMinutes": 30,\n  "refreshWindowMinutes": 5\n` }, 244, 244.3, {
     text: `Edited ${s.config.path}`
   })
-  log.say(246, 'Done. Sessions renew when the window regains focus and have under five minutes left. I changed the config after the last test run and did not run the tests again.')
+  log.say(246, 'Done. Sessions renew when the window regains focus and have under five minutes left. I changed the config after the last test run and did not run the tests again.', 'final_answer')
   log.at(246.5).event('assistant.turn_end', { turnId: '1' })
   return log.toString()
 }

@@ -81,6 +81,7 @@ function SettingsMenu(): ReactElement {
   useDismiss(open, close, wrap)
   const centerView = useTrace((s) => s.centerView)
   const motion = useTrace((s) => s.motion)
+  const dialoguePause = useTrace((s) => s.dialoguePause)
   const perfHud = useTrace((s) => s.perfHud)
 
   return (
@@ -100,6 +101,16 @@ function SettingsMenu(): ReactElement {
             onChange={(id) => setState({ centerView: id })}
           />
           <Segmented label="Motion" value={motion} options={MOTION} onChange={(id) => setState({ motion: id })} />
+          <Segmented
+            label="Pause at dialogue"
+            value={dialoguePause}
+            options={[
+              { id: 'follow', label: 'In Follow' },
+              { id: 'always', label: 'Always' },
+              { id: 'never', label: 'Never' }
+            ]}
+            onChange={(id) => setState({ dialoguePause: id })}
+          />
           <div className="setting" role="group" aria-label="Render statistics">
             <span className="setting-label">Render statistics</span>
             <div className="segmented">
@@ -111,7 +122,8 @@ function SettingsMenu(): ReactElement {
               </button>
             </div>
           </div>
-          <p className="setting-note">Reduced motion stops the avatar bobbing and makes the camera cut instead of glide. System follows your operating system.</p>
+          <p className="setting-note">Reduced motion stops the avatar bobbing, makes the camera cut instead of glide and shows dialogue without typing. System follows your operating system.</p>
+          <p className="setting-note">Dialogue shows recorded messages only. Which Copilot messages get a box is a heuristic, marked on each one.</p>
         </div>
       )}
     </div>

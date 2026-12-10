@@ -88,6 +88,12 @@ export interface TraceStep {
   parent?: number
   agent?: string
   skill?: { name: string; source?: string; path?: string }
+  /** Recorded `source` of a user message when it is not the person typing (for example another agent session). */
+  source?: string
+  /** Recorded `phase` of an assistant message, e.g. `commentary` or `final_answer`. */
+  phase?: string
+  /** An assistant message recorded in several chunks: this is a later chunk, so it starts mid-text. */
+  continued?: boolean
   refs: StepRefs
   flags: StepFlag[]
   /** Lower-cased haystack used by the search box. */

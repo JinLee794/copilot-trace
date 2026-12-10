@@ -44,6 +44,7 @@ function commit(next: PlayState): void {
   if (state.pos !== pos) {
     patch.pos = pos
     patch.selected = playhead.order[pos] ?? null
+    if (state.evidenceStep !== null) patch.evidenceStep = null
   }
   if (Object.keys(patch).length > 0) setState(patch)
   notify()
@@ -136,5 +137,5 @@ export function resetPlayhead(): void {
   playhead.length = 0
   playhead.order = []
   playhead.steps = []
-  setState({ pos: 0, selected: null, playing: false })
+  setState({ pos: 0, selected: null, evidenceStep: null, playing: false })
 }

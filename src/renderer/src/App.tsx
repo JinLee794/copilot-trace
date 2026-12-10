@@ -14,6 +14,7 @@ import { TopBar } from './components/TopBar'
 import { Transport } from './components/Transport'
 import { useDerived } from './derived'
 import { configurePlayhead } from './playhead'
+import { withDialogueStops } from './dialogue'
 import { ReviewStage } from './review/ReviewBoard'
 import { useReviewModel } from './review/model'
 import { Stage } from './scene/Stage'
@@ -40,7 +41,7 @@ export function App(): ReactElement {
 
   // Child effects run first, so the timeline is already subscribed when the playhead announces the new order.
   useEffect(() => {
-    configurePlayhead(derived.steps, derived.order, derived.track)
+    configurePlayhead(derived.steps, derived.order, withDialogueStops(derived.track, derived.steps, derived.order))
   }, [derived])
 
   useEffect(() => installShortcuts(), [])

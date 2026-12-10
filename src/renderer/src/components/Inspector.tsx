@@ -339,9 +339,11 @@ function actorOf(step: TraceStep): string | null {
 export function Inspector(): ReactElement {
   const derived = useDerived()
   const selected = useTrace((s) => s.selected)
+  const pinned = useTrace((s) => s.evidenceStep)
   const playing = useTrace((s) => s.playing)
   const pos = useTrace((s) => s.pos)
-  const step = selected !== null ? derived.steps[selected] : undefined
+  const shown = pinned ?? selected
+  const step = shown !== null ? derived.steps[shown] : undefined
   const { refs, state } = useEvidence(step)
 
   const edit = useMemo(() => {
@@ -373,9 +375,7 @@ export function Inspector(): ReactElement {
     <aside className="panel inspector" aria-label="Selected event">
       <div className="panel-head">
         <h2>Selected event</h2>
-        <span className="panel-meta">
-          {pos + 1} of {derived.order.length}
-        </span>
+        <span className="panel-meta">{pinned !== null && pinned !== selected ? 'Opened from the dialogue' : `${pos + 1} of ${derived.order.length}`}</span>
       </div>
       <div className="inspector-scroll">
         <header className="insp-head">

@@ -13,6 +13,8 @@ export type CameraMode = 'overview' | 'follow' | 'inspect'
 export type CenterView = 'scene' | 'list'
 export type LeftTab = 'files' | 'events'
 export type MotionSetting = 'system' | 'reduce' | 'full'
+/** When playback stops at a dialogue line: only while following Copilot (the default), always, or never. */
+export type DialoguePause = 'follow' | 'always' | 'never'
 
 export type LoadState =
   | { status: 'idle' }
@@ -106,11 +108,14 @@ export interface TraceState {
   leftTab: LeftTab
   filters: FilterState
   motion: MotionSetting
+  dialoguePause: DialoguePause
   perfHud: boolean
   evidenceOpen: boolean
   dialog: null | 'report' | 'help' | 'sessions'
 
   selected: number | null
+  /** A step opened from a dialogue box, shown in the inspector until the playhead moves. It may be filtered out of the timeline. */
+  evidenceStep: number | null
   pos: number
   playing: boolean
   speed: number
@@ -138,11 +143,13 @@ export const useTrace = create<TraceState>(() => ({
   leftTab: 'files',
   filters: defaultFilters(),
   motion: 'system',
+  dialoguePause: 'follow',
   perfHud: false,
   evidenceOpen: true,
   dialog: null,
 
   selected: null,
+  evidenceStep: null,
   pos: 0,
   playing: false,
   speed: 1,

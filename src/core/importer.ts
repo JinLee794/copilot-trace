@@ -568,6 +568,7 @@ export class SessionImporter {
         op: 'message',
         title: plainTitle(redactText(content), 140) || 'Message',
         detail: [source && source !== 'user' ? `Source: ${clip(source, 40)}` : undefined, clip(redactText(content), 6000)].filter(Boolean).join('\n\n'),
+        source: source && source !== 'user' ? clip(source, 40) : undefined,
         t0: t,
         status: 'info'
       },
@@ -591,8 +592,19 @@ export class SessionImporter {
   private onAssistantMessage(data: Rec, t: number, ref: RawRef): void {
     const content = typeof data.content === 'string' ? data.content.trim() : ''
     if (!content) return
+    const phase = str(data.phase)
+    const chunk = data.chunkIndex
     this.addStep(
-      { kind: 'reply', op: 'message', title: plainTitle(redactText(content), 140) || 'Reply', detail: clip(redactText(content), 6000), t0: t, status: 'info' },
+      {
+        kind: 'reply',
+        op: 'message',
+        title: plainTitle(redactText(content), 140) || 'Reply',
+        detail: clip(redactText(content), 6000),
+        phase: phase ? clip(phase, 40) : undefined,
+        continued: typeof chunk === 'number' && chunk > 0 ? true : undefined,
+        t0: t,
+        status: 'info'
+      },
       ref
     )
   }
