@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildEvidence, EVIDENCE_MAX_BYTES, EVIDENCE_MAX_CHARS } from '@core/evidence'
 import { defaultFilters, facets, positionAtOrAfter, visibleIndices, type FilterState } from '@core/filters'
-import { buildLayout, LANE_PITCH, MAX_DIR_LANES } from '@core/layout'
+import { buildLayout, LANE_PITCH, LANE_RISE, MAX_DIR_LANES } from '@core/layout'
 import { advance, dwellFor, findStep, initialPlayState, MAX_DWELL_MS, MIN_DWELL_MS, pause, play, seek, stepBy, trackOf, type PlayState } from '@core/playback'
 import { buildAxis, gapWidth, positionAtAxis, spanWidth, trackOf as timelineTrack } from '@core/timeline'
 import { buildTree, defaultExpanded, flattenTree } from '@core/tree'
@@ -115,6 +115,41 @@ describe('layout', () => {
       if (i > 0) expect(lane.y).toBeGreaterThan(layout.lanes[i - 1].y)
     })
     expect(layout.maxX).toBe(layout.x[layout.x.length - 1])
+  })
+
+  it('groups nearby steps of a lane into islands and bridges only the splits of one run', () => {
+    const steps = sampleSteps()
+    const order = all(steps)
+    const layout = buildLayout(steps, order)
+    expect(layout.islands.length).toBeGreaterThan(0)
+    layout.islands.forEach((island, id) => {
+      if (id > 0) expect(island.from).toBeGreaterThan(layout.islands[id - 1].from)
+      for (let pos = island.from; pos <= island.to; pos++) {
+        if (layout.island[pos] !== id) continue
+        expect(layout.lane[pos]).toBe(island.lane)
+        expect(layout.y[pos]).toBeCloseTo(island.y, 5)
+        expect(layout.x[pos]).toBeGreaterThan(island.x0)
+        expect(layout.x[pos]).toBeLessThan(island.x1)
+      }
+      expect(layout.island[island.from]).toBe(id)
+      expect(layout.island[island.to]).toBe(id)
+      // Islands never claim a different height means anything: they stay within the lane's own terrace band.
+      expect(island.y).toBeGreaterThanOrEqual(layout.lanes[island.lane].y)
+      expect(island.y).toBeLessThan(layout.lanes[island.lane].y + LANE_RISE)
+      if (island.bridgeTo >= 0) {
+        const after = layout.islands[island.bridgeTo]
+        expect(after.lane).toBe(island.lane)
+        expect(after.x0).toBeGreaterThan(island.x1)
+        expect(after.y).not.toBe(island.y)
+        for (let pos = island.to + 1; pos < after.from; pos++) expect(layout.lane[pos]).not.toBe(island.lane)
+      }
+    })
+    for (let pos = 0; pos < order.length; pos++) expect(layout.island[pos]).toBeGreaterThanOrEqual(0)
+    // Islands of one lane never overlap.
+    layout.lanes.forEach((_, lane) => {
+      const own = layout.islands.filter((island) => island.lane === lane)
+      for (let k = 1; k < own.length; k++) expect(own[k].x0).toBeGreaterThan(own[k - 1].x1)
+    })
   })
 
   it('caps directory lanes and groups the rest', () => {

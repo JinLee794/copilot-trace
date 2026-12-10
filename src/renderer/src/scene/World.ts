@@ -1,5 +1,5 @@
-// The paper diorama as three.js objects. Everything here is flat cutouts standing in a shallow 3D space: terraced lanes
-// of folded cardstock, upright cards, a route of beads and stripes, and a billboarded head. Nothing is mounted per raw log record:
+// The paper diorama as three.js objects. Everything here is flat cutouts standing in a shallow 3D space: sunken lane beds,
+// layered cardstock islands with small plank bridges, upright cards, a route of beads and stripes, and a billboarded head. Nothing is mounted per raw log record:
 // a fixed pool of card meshes is re-assigned as the camera moves, and card pictures are painted on demand.
 import {
   AddEquation,
@@ -28,9 +28,9 @@ import {
   type MeshBasicMaterialParameters,
   type Texture
 } from 'three'
-import { X_STEP, type SceneLayout } from '@core/layout'
+import { BED_DROP, type SceneLayout } from '@core/layout'
 import type { TraceStep } from '@core/types'
-import { AVATAR_HOVER, AVATAR_SIZE, CARD_DZ, CARD_H, CARD_W, PATH_DY, PATH_DZ, YAW, pathPoint, windowRange, type Point3 } from './camera'
+import { AVATAR_HOVER, AVATAR_SIZE, CARD_DZ, CARD_H, CARD_W, LANE_HALF_BACK, LANE_HALF_FRONT, PATH_DY, PATH_DZ, YAW, pathPoint, windowRange, type Point3 } from './camera'
 import { CardTextures, paintAvatarSheet, paintDash, paintGrain, paintPlaceholder, paintRing, paintShadow, rng, toTexture, type Mood } from './paint'
 import { LANE_COLORS, PAPER } from './theme'
 
@@ -42,8 +42,15 @@ const ROUTE_BACK = 4
 const ROUTE_AHEAD = 2
 /** Half the width of the lane stripes and the route along a lane; the route thins where it crosses between lanes. */
 const STRIPE_HALF = 0.055
-/** Two cards of one lane are joined by a stripe only when they are close in time (a few steps apart at most). */
-const STRIPE_REACH = X_STEP * 3.2
+/** Islands are drawn this many positions either side of the card window, so one that starts outside it is not cut. */
+const ISLAND_POS_PAD = 24
+/** Island footprint around the lane's card line, the pale cut edge of the top sheet, and the wider under-sheet. */
+const ISLAND_FRONT = 1.02
+const ISLAND_BACK = 1.5
+const CUT_EDGE = 0.075
+const UNDER_GROW = 0.09
+const PLANK_HALF = 0.3
+const PAPER_COLOR = new Color(PAPER.paper)
 /** Extra positions past the card window for the stripes, so one that starts inside the window is not cut short. */
 const STRIPE_PAD = 8
 /** World units per dash and gap. */
@@ -140,8 +147,14 @@ export class PaperWorld {
 
   private readonly dashTexture = toTexture(paintDash(), { repeat: true })
 
-  private terrain: Mesh | null = null
-  /** One thin stripe along each lane, through the cards that Copilot worked on there close together in time. */
+  /** Sunken lane beds across the whole session: one static mesh. */
+  private beds: Mesh | null = null
+  /** All islands and bridges in one static mesh; only the range near the camera is drawn. */
+  private platforms: Mesh | null = null
+  private islandIndexStart: Uint32Array = new Uint32Array(0)
+  private platformLo = -1
+  private platformHi = -1
+  /** One thin stripe across each island, through the cards on it. */
   private stripes: Mesh | null = null
   private stripeEnd: Uint32Array = new Uint32Array(0)
   /** The chronological route near the head: solid behind it, dashed ahead. Both are windows onto one strip. */
@@ -276,65 +289,108 @@ export class PaperWorld {
   }
 
   private buildTerrain(layout: SceneLayout): void {
-    if (this.terrain) {
-      this.root.remove(this.terrain)
-      this.terrain.geometry.dispose()
-      ;(this.terrain.material as MeshBasicMaterial).dispose()
+    for (const mesh of [this.beds, this.platforms]) {
+      if (!mesh) continue
+      this.root.remove(mesh)
+      mesh.geometry.dispose()
+      ;(mesh.material as MeshBasicMaterial).dispose()
     }
+    this.platforms = null
+    this.islandIndexStart = new Uint32Array(0)
+
+    // Lane beds: a sunken, faded terrace per lane across the whole session, so the directory grouping still reads
+    // between islands. They carry no cards; the islands standing on them do.
     const lanes = layout.lanes
     const x0 = layout.minX - 6
     const x1 = layout.maxX + 6
-    const quads = lanes.length * 3
-    const position = new Float32Array(quads * 12)
-    const color = new Float32Array(quads * 12)
-    const uv = new Float32Array(quads * 8)
-    const index = new Uint32Array(quads * 6)
-    let q = 0
-
-    // A quad between (y0, z0) and (y1, z1) across the whole width; `low` colours the first edge, `high` the second.
-    const quad = (y0: number, z0: number, y1: number, z1: number, low: Color, high: Color, vFrom: 'y' | 'z'): void => {
-      const corners: [number, number, number, Color][] = [
-        [x0, y0, z0, low],
-        [x1, y0, z0, low],
-        [x1, y1, z1, high],
-        [x0, y1, z1, high]
-      ]
-      corners.forEach(([x, y, z, c], i) => {
-        const v = q * 4 + i
-        position.set([x, y, z], v * 3)
-        color[v * 3] = c.r
-        color[v * 3 + 1] = c.g
-        color[v * 3 + 2] = c.b
-        uv[v * 2] = x / 4
-        uv[v * 2 + 1] = (vFrom === 'y' ? y : z) / 4
-      })
-      const b = q * 4
-      index.set([b, b + 1, b + 2, b, b + 2, b + 3], q * 6)
-      q++
-    }
-
-    const lip = new Color(PAPER.paper)
+    const beds = new Sheets()
     lanes.forEach((lane, i) => {
       const palette = LANE_COLORS[lane.hue]
-      const top = new Color(palette.top)
-      const back = top.clone().multiplyScalar(0.9)
-      const riser = new Color(palette.riser)
-      const front = lane.z + 1.2
-      const back_ = lane.z - 1.9
-      const below = i === 0 ? lane.y - 0.55 : lanes[i - 1].y
-      quad(lane.y, front, lane.y, back_, top, back, 'z')
-      quad(below, front, lane.y, front, riser, riser, 'y')
-      quad(lane.y + 0.004, front, lane.y + 0.004, front - 0.07, lip, lip, 'z')
+      const top = this.color.set(palette.top).lerp(PAPER_COLOR, 0.7).clone()
+      const riser = this.color.set(palette.riser).lerp(PAPER_COLOR, 0.6).clone()
+      const y = lane.y - BED_DROP
+      const below = i === 0 ? y - 0.4 : lanes[i - 1].y - BED_DROP
+      const front = lane.z + LANE_HALF_FRONT
+      const back = lane.z - LANE_HALF_BACK
+      beds.quad([x0, y, front], [x1, y, front], [x1, y, back], [x0, y, back], top, top.clone().multiplyScalar(0.94))
+      beds.quad([x0, below, front], [x1, below, front], [x1, y, front], [x0, y, front], riser, riser)
     })
+    this.beds = beds.mesh(this.grain)
+    this.beds.renderOrder = 0
+    this.root.add(this.beds)
 
-    const geometry = new BufferGeometry()
-    geometry.setAttribute('position', new BufferAttribute(position, 3))
-    geometry.setAttribute('color', new BufferAttribute(color, 3))
-    geometry.setAttribute('uv', new BufferAttribute(uv, 2))
-    geometry.setIndex(new BufferAttribute(index, 1))
-    this.terrain = new Mesh(geometry, new MeshBasicMaterial({ map: this.grain, vertexColors: true, side: DoubleSide, toneMapped: false }))
-    this.terrain.renderOrder = 0
-    this.root.add(this.terrain)
+    // Islands: layered cardstock platforms with die-cut front corners, a pale cut edge, a darker under-sheet,
+    // a soft shadow on the bed, and a small plank bridge where one run of nearby steps was split for rhythm.
+    const islands = layout.islands
+    if (islands.length === 0) return
+    const sheets = new Sheets()
+    const starts = new Uint32Array(islands.length + 1)
+    const edge = new Color(PAPER.paper)
+    const plank = new Color(PAPER.cardboard)
+    const plankEdge = plank.clone().multiplyScalar(0.8)
+    islands.forEach((island, id) => {
+      starts[id] = sheets.indexCount
+      const lane = lanes[island.lane]
+      const palette = LANE_COLORS[lane.hue]
+      const top = new Color(palette.top)
+      const riser = new Color(palette.riser)
+      const under = top.clone().lerp(riser, 0.6)
+      const shade = this.color.set(palette.top).lerp(PAPER_COLOR, 0.7).multiplyScalar(0.88).clone()
+      const bed = lane.y - BED_DROP
+      const front = lane.z + ISLAND_FRONT
+      const back = lane.z - ISLAND_BACK
+      const y = island.y
+      const cut = y - CUT_EDGE
+
+      sheets.quad([island.x0 + 0.3, bed + 0.01, front + 0.32], [island.x1 + 0.34, bed + 0.01, front + 0.32], [island.x1 + 0.34, bed + 0.01, back], [island.x0 + 0.3, bed + 0.01, back], shade, shade)
+      sheets.slab(island.x0 - UNDER_GROW, island.x1 + UNDER_GROW, front + UNDER_GROW, back, bed, cut, under, riser)
+      sheets.slab(island.x0, island.x1, front, back, cut, y, top, edge, top.clone().multiplyScalar(0.93))
+
+      if (island.bridgeTo >= 0) {
+        const after = islands[island.bridgeTo]
+        const z = lane.z + PATH_DZ
+        const a = island.x1 - 0.12
+        const b = after.x0 + 0.12
+        const ya = y + 0.002
+        const yb = after.y + 0.002
+        sheets.quad([a, ya, z + PLANK_HALF], [b, yb, z + PLANK_HALF], [b, yb, z - PLANK_HALF], [a, ya, z - PLANK_HALF], plank, plank)
+        sheets.quad([a, ya - 0.07, z + PLANK_HALF], [b, yb - 0.07, z + PLANK_HALF], [b, yb, z + PLANK_HALF], [a, ya, z + PLANK_HALF], plankEdge, plankEdge)
+      }
+    })
+    starts[islands.length] = sheets.indexCount
+    this.islandIndexStart = starts
+    this.platforms = sheets.mesh(this.grain)
+    this.platforms.renderOrder = 0
+    this.platforms.geometry.setDrawRange(0, 0)
+    this.root.add(this.platforms)
+    this.platformLo = this.platformHi = -1
+  }
+
+  /** Draws only the islands near the card window; a long session keeps thousands of them in one static buffer. */
+  private showPlatforms(lo: number, hi: number): void {
+    const layout = this.layout
+    if (!this.platforms || !layout) return
+    const islands = layout.islands
+    // Islands are sorted by their first position and none spans more than a few dozen positions.
+    let a = 0
+    let b = islands.length
+    while (a < b) {
+      const mid = (a + b) >> 1
+      if (islands[mid].from < lo - ISLAND_POS_PAD) a = mid + 1
+      else b = mid
+    }
+    let c = a
+    b = islands.length
+    while (c < b) {
+      const mid = (c + b) >> 1
+      if (islands[mid].from <= hi + ISLAND_POS_PAD) c = mid + 1
+      else b = mid
+    }
+    if (a === this.platformLo && c === this.platformHi) return
+    this.platformLo = a
+    this.platformHi = c
+    const start = this.islandIndexStart[a]
+    this.platforms.geometry.setDrawRange(start, this.islandIndexStart[c] - start)
   }
 
   /** The lane stripes and the route near the head. Both are flat strips on the ground, drawn without depth testing. */
@@ -364,7 +420,7 @@ export class PaperWorld {
     for (let pos = 0; pos < n; pos++) {
       const lane = layout.lane[pos]
       const prev = last[lane]
-      if (prev >= 0 && layout.x[pos] - layout.x[prev] <= STRIPE_REACH) {
+      if (prev >= 0 && layout.island[prev] === layout.island[pos]) {
         from.push(prev)
         to.push(pos)
       }
@@ -572,6 +628,7 @@ export class PaperWorld {
       this.winHi = hi
       this.setBeads(lo, hi)
       this.showStripes(lo, hi)
+      this.showPlatforms(lo, hi)
     }
 
     this.placeRing(this.ringSelected, f.selectedPos)
@@ -678,4 +735,67 @@ function beadColor(step: TraceStep | undefined): string {
   if (step.kind === 'input') return PAPER.amber
   if (step.status === 'unfinished') return PAPER.cardboard
   return PAPER.lavender
+}
+
+type V3 = [number, number, number]
+
+/** Collects flat-coloured paper quads into one indexed, vertex-coloured, grain-textured mesh. */
+class Sheets {
+  private readonly position: number[] = []
+  private readonly color: number[] = []
+  private readonly uv: number[] = []
+  private readonly index: number[] = []
+
+  get indexCount(): number {
+    return this.index.length
+  }
+
+  private vertex([x, y, z]: V3, c: Color): number {
+    const v = this.position.length / 3
+    this.position.push(x, y, z)
+    this.color.push(c.r, c.g, c.b)
+    this.uv.push((x + z * 0.3) / 4, (y - z) / 4)
+    return v
+  }
+
+  /** Corners in order around the quad; `near` colours the first two, `far` the last two. */
+  quad(a: V3, b: V3, c: V3, d: V3, near: Color, far: Color): void {
+    const i = this.vertex(a, near)
+    this.vertex(b, near)
+    this.vertex(c, far)
+    this.vertex(d, far)
+    this.index.push(i, i + 1, i + 2, i, i + 2, i + 3)
+  }
+
+  /** A sheet with die-cut front corners standing from `bottom` to `top`: its top face plus front, corner and side edges. */
+  slab(x0: number, x1: number, front: number, back: number, bottom: number, top: number, face: Color, side: Color, faceBack: Color = face): void {
+    const cut = Math.min(0.32, (x1 - x0) / 4)
+    const outline: [number, number][] = [
+      [x0, back],
+      [x0, front - cut],
+      [x0 + cut, front],
+      [x1 - cut, front],
+      [x1, front - cut],
+      [x1, back]
+    ]
+    for (let k = 0; k < outline.length - 1; k++) {
+      const [ax, az] = outline[k]
+      const [bx, bz] = outline[k + 1]
+      this.quad([ax, bottom, az], [bx, bottom, bz], [bx, top, bz], [ax, top, az], side, side)
+    }
+    const centre = this.vertex([(x0 + x1) / 2, top, (front + back) / 2], face)
+    const ring = outline.map(([x, z]) => this.vertex([x, top, z], z === back ? faceBack : face))
+    for (let k = 0; k < ring.length; k++) this.index.push(centre, ring[k], ring[(k + 1) % ring.length])
+  }
+
+  mesh(grain: Texture): Mesh {
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(this.position), 3))
+    geometry.setAttribute('color', new BufferAttribute(new Float32Array(this.color), 3))
+    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2))
+    geometry.setIndex(new BufferAttribute(new Uint32Array(this.index), 1))
+    const mesh = new Mesh(geometry, new MeshBasicMaterial({ map: grain, vertexColors: true, side: DoubleSide, toneMapped: false }))
+    mesh.frustumCulled = false
+    return mesh
+  }
 }

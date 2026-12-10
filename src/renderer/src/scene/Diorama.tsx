@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactElement, type RefObject } from '
 import { Vector3, type OrthographicCamera } from 'three'
 import { formatOffset } from '@core/format'
 import { isQuestion } from '@core/playback'
-import type { SceneLayout } from '@core/layout'
+import { BED_DROP, type SceneLayout } from '@core/layout'
 import type { TraceStep } from '@core/types'
 import { setCameraMode } from '../actions'
 import type { Derived } from '../derived'
@@ -369,7 +369,7 @@ function placeTabs(tabs: (HTMLElement | null)[], d: { projected: Vector3; tabSho
     const lane = lanes[i]
     const z = lane.z + LANE_HALF_FRONT
     const x = Math.min(layout.maxX + 3, Math.max(layout.minX - 5.6, worldXAtScreen(inset, z, rig as Point3)))
-    d.projected.set(x, lane.y, z).project(camera)
+    d.projected.set(x, lane.y - BED_DROP, z).project(camera)
     const px = (d.projected.x * 0.5 + 0.5) * width
     const py = (-d.projected.y * 0.5 + 0.5) * height
     const shown = px > -240 && px < width + 40 && py > -40 && py < height + 80

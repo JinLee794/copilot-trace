@@ -6,7 +6,7 @@ TRACE is a desktop tool for operating on a session: scanning, replaying, filteri
 
 ## Visual world
 
-The central scene is a shallow 2.5D paper diorama. Layered lavender, cornflower and sage cardstock lanes carry upright file cards; a fine route ribbon traces the event path; amber flags mark recorded questions. An original flat charcoal-and-cream goggles-faced avatar moves as the playhead. Keep forms cut-paper and softly shadowed: not metallic, glossy, photorealistic or rounded toy-like.
+The central scene is a shallow 2.5D paper diorama. Each directory lane is a faded, sunken paper bed; upright file cards stand on separate layered lavender, cornflower and sage cardstock islands with die-cut corners and pale cut edges, stepped at slightly different heights like platforms. A short plank bridge joins only islands split from one nearby run of cards. Island height is a fixed decorative rhythm and must never encode severity, progress or performance; a fine route ribbon traces the event path; amber flags mark recorded questions. An original flat charcoal-and-cream goggles-faced avatar moves as the playhead. Keep forms cut-paper and softly shadowed: not metallic, glossy, photorealistic or rounded toy-like.
 
 The shell is dark ink-navy, framing a warm ivory paper stage. The palette is defined in `src/renderer/src/styles/base.css`: ink `#0b0f1e`–`#252f58`, text `#e8eaf6`, lavender `#b9b4f5`, cornflower `#7f9cf5`, sage `#9cc5a1`, amber `#f2b84b`, coral `#ef7a6b`, ivory `#f6efdf` and paper `#fbf6ea`. Event-kind colors stay consistent across the timeline, lists and inspector.
 

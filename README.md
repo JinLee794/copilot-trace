@@ -6,6 +6,8 @@ The app opens on a clearly labelled fictional demo. To inspect real data, use **
 
 ![TRACE paused at a recorded question in the fictional demo](docs/screenshot-demo.png)
 
+Directory lanes are drawn as stepped paper platform islands; island heights are decorative only. The earlier continuous-lane look is kept for comparison in `docs/screenshot-demo-before-platforms.png`.
+
 ## What works
 
 - Replay, pause, scrub, step, change speed, follow the playhead, and jump between notable events.
