@@ -8,7 +8,7 @@ export const LANE_PITCH = 3.1
 export const LANE_RISE = 0.36
 export const MAX_DIR_LANES = 5
 
-export type LaneHue = 'sand' | 'lavender' | 'cornflower' | 'sage' | 'rose' | 'butter'
+export type LaneHue = 'sand' | 'lavender' | 'cornflower' | 'sage'
 
 export interface LaneInfo {
   id: string
@@ -35,7 +35,7 @@ export interface SceneLayout {
   maxZ: number
 }
 
-const DIR_HUES: LaneHue[] = ['lavender', 'cornflower', 'sage', 'rose', 'butter']
+const DIR_HUES: LaneHue[] = ['lavender', 'cornflower', 'sage']
 const FILE_KINDS = new Set(['read', 'edit'])
 
 export function laneLabel(dir: string): string {

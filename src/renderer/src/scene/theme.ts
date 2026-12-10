@@ -31,9 +31,7 @@ export const LANE_COLORS: Record<LaneHue, LaneColors> = {
   sand: { top: '#efe4cc', riser: '#d9c9a6', ink: '#6c5a35' },
   lavender: { top: '#cfcbf7', riser: '#aaa4e8', ink: '#4a4390' },
   cornflower: { top: '#b9cbf8', riser: '#8fa8ec', ink: '#33508f' },
-  sage: { top: '#c3dcc5', riser: '#9dbfa1', ink: '#3f6a47' },
-  rose: { top: '#f2cfd0', riser: '#dba5a8', ink: '#8a4a4f' },
-  butter: { top: '#f3e3b0', riser: '#dcc67f', ink: '#7a6420' }
+  sage: { top: '#c3dcc5', riser: '#9dbfa1', ink: '#3f6a47' }
 }
 
 /** Marker colours on the bead strip and the timeline. */

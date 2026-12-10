@@ -99,8 +99,11 @@ function SettingsMenu(): ReactElement {
           <div className="setting" role="group" aria-label="Render statistics">
             <span className="setting-label">Render statistics</span>
             <div className="segmented">
-              <button type="button" aria-pressed={perfHud} onClick={() => setState({ perfHud: !perfHud })}>
-                {perfHud ? 'Shown' : 'Hidden'}
+              <button type="button" aria-pressed={!perfHud} onClick={() => setState({ perfHud: false })}>
+                Hidden
+              </button>
+              <button type="button" aria-pressed={perfHud} onClick={() => setState({ perfHud: true })}>
+                Shown
               </button>
             </div>
           </div>

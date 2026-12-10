@@ -10,7 +10,7 @@ export interface Point3 {
 
 /** Fixed oblique viewing angle: shallow enough to read upright cards, high enough to show the terraces. */
 export const ELEV = (33 * Math.PI) / 180
-export const YAW = (14 * Math.PI) / 180
+export const YAW = (10 * Math.PI) / 180
 
 export const CARD_W = 1.6
 export const CARD_H = 2.1
@@ -19,7 +19,7 @@ export const LANE_HALF_FRONT = 1.2
 export const LANE_HALF_BACK = LANE_PITCH - LANE_HALF_FRONT
 export const AVATAR_SIZE = 1.9
 export const AVATAR_HOVER = 2.9
-/** The ribbon runs in front of the cards, so the beads read as a path under them. */
+/** The stripes and route run in front of the cards, so the beads read as a path under them. */
 export const PATH_DZ = 0.72
 export const PATH_DY = 0.05
 export const CARD_DZ = -0.2
@@ -89,34 +89,70 @@ export interface CamGoal extends Point3 {
   zoom: number
 }
 
+/** Terraces framed at once in overview, and the steps a page is sized for (plus a margin). Fewer, larger cards read better. */
+export const OVERVIEW_LANES = 4
+export const OVERVIEW_STEPS = 7
+
 /**
- * Overview framing: about ten steps across, the whole terrace stack in view when it fits. Returns the zoom (pixels per
- * world unit) and the vertical/depth part of the camera target; the horizontal part pages with the playhead.
+ * First terrace of the overview window. It stays put while the head is on one of the two middle terraces and otherwise
+ * moves just far enough to put the head back there, so short trips between neighbouring folders do not shake the frame.
  */
-export function overviewFrame(viewW: number, viewH: number, layout: SceneLayout): { zoom: number; y: number; z: number } {
-  const lanes = layout.lanes.length
-  const backZ = layout.lanes[lanes - 1].z - LANE_HALF_BACK
-  const depth = LANE_HALF_FRONT - backZ
-  const rise = (lanes - 1) * LANE_RISE
+export function laneWindow(first: number, headZ: number, total: number): number {
+  const count = Math.min(total, OVERVIEW_LANES)
+  const max = total - count
+  if (max <= 0) return 0
+  const lane = Math.min(total - 1, Math.max(0, Math.round(-headZ / LANE_PITCH)))
+  let a = Math.min(Math.max(first, 0), max)
+  if (lane < a + 1) a = lane - 1
+  else if (lane > a + count - 2) a = lane - (count - 2)
+  return Math.min(Math.max(a, 0), max)
+}
+
+/**
+ * Overview framing: a page sized for seven steps plus a margin, and up to four terraces starting at `first` (all of them
+ * when the session has no more). Returns the zoom (pixels per world unit) and the vertical/depth part of the camera
+ * target; the horizontal part pages with the playhead.
+ */
+export function overviewFrame(viewW: number, viewH: number, layout: SceneLayout, first = 0): { zoom: number; y: number; z: number } {
+  const total = layout.lanes.length
+  const count = Math.min(total, OVERVIEW_LANES)
+  const a = Math.min(Math.max(first, 0), total - count)
+  const b = a + count - 1
+  const frontZ = layout.lanes[a].z + LANE_HALF_FRONT
+  const backZ = layout.lanes[b].z - LANE_HALF_BACK
+  const depth = frontZ - backZ
+  const rise = (b - a) * LANE_RISE
   const stack = depth * Math.sin(ELEV) + (rise + CARD_H + AVATAR_SIZE) * Math.cos(ELEV) + 1.2
-  const across = 10 * X_STEP + 4
+  const across = OVERVIEW_STEPS * X_STEP + 4
   const zoom = clampZoom(Math.min(viewW / across, viewH / stack))
-  const z = (LANE_HALF_FRONT + backZ) / 2
+  const z = (frontZ + backZ) / 2
   return { zoom, z, y: groundY(z) + 1.3 }
 }
 
 /** Follow framing: roughly five steps across, centred on the lane the head is flying over. */
 export const followZoom = (viewW: number): number => clampZoom(viewW / (5 * X_STEP))
 
+/** Overview paging thresholds, as fractions of the page width counted from its left edge. */
+const PAGE_FORWARD_AT = 0.8
+const PAGE_BACK_AT = 0.07
+const LAND_AFTER_FORWARD = 0.2
+const LAND_AFTER_BACK = 0.6
+
+/** Camera x that puts the head `at` of the way across a page that is `2 * half` wide. */
+const pageWith = (headX: number, half: number, at: number): number => headX - 2 * half * at + half
+
+/** Where the very first page puts the head: a fifth in, so the path ahead is in view. */
+export const firstPage = (headX: number, half: number): number => pageWith(headX, half, LAND_AFTER_FORWARD)
+
 /**
  * Overview paging. The camera holds still while the head moves across the page and flips to a new page when the head
- * nears the right edge (or has been scrubbed out of view to the left). Returns the new camera x goal.
+ * nears the right edge (or has been scrubbed out of view to the left). The two landing spots sit well inside the two
+ * thresholds, so a flip is never undone by the next step. Returns the new camera x goal.
  */
 export function pageGoal(goalX: number, headX: number, half: number): number {
-  const left = goalX - half
-  const f = (headX - left) / (2 * half)
-  if (f > 0.8) return headX - 2 * half * 0.2 + half
-  if (f < 0.02) return headX - 2 * half * 0.8 + half
+  const f = (headX - (goalX - half)) / (2 * half)
+  if (f > PAGE_FORWARD_AT) return pageWith(headX, half, LAND_AFTER_FORWARD)
+  if (f < PAGE_BACK_AT) return pageWith(headX, half, LAND_AFTER_BACK)
   return goalX
 }
 
@@ -136,7 +172,7 @@ export const screenX = (p: Point3, target: Point3): number => (p.x - target.x) *
 /** World x at which something at depth `z` appears `sx` world units from the screen centre. */
 export const worldXAtScreen = (sx: number, z: number, target: Point3): number => target.x + (sx + (z - target.z) * Math.sin(YAW)) / Math.cos(YAW)
 
-/** Where the ribbon (and the head's ground shadow) is at fractional position `u`. */
+/** Where the route (and the head's ground shadow) is at fractional position `u`. */
 export function pathPoint(layout: SceneLayout, u: number, out: Point3 = { x: 0, y: 0, z: 0 }): Point3 {
   pointAt(layout, u, out)
   out.y += PATH_DY
@@ -169,28 +205,31 @@ export class CameraRig {
   z = 0
   zoom = 40
   private pageX = 0
+  private firstLane = 0
   private ready = false
 
   /** Forget the framing (new session or layout): the next step starts from the goal. */
   reset(): void {
     this.ready = false
+    this.firstLane = 0
   }
 
   /** Advances toward the goal for `mode`; returns true while the camera is still moving. */
   step(dtSeconds: number, input: RigInput): boolean {
     const { mode, head, layout, viewW, viewH } = input
     if (mode === 'inspect' && this.ready) return false
-    const frame = overviewFrame(viewW, viewH, layout)
     let goal: CamGoal
     let lambdaX = 5
     if (mode === 'follow') {
       goal = { x: head.x, y: head.y + 1.7, z: head.z - 0.3, zoom: followZoom(viewW) }
       lambdaX = 9
     } else {
+      this.firstLane = laneWindow(this.firstLane, head.z, layout.lanes.length)
+      const frame = overviewFrame(viewW, viewH, layout, this.firstLane)
       const half = halfSpanX(viewW, frame.zoom)
       // Judge the head by where it lands on screen: deeper lanes are shifted sideways by the camera yaw.
       const eff = head.x - (head.z - frame.z) * Math.tan(YAW)
-      this.pageX = this.ready ? pageGoal(this.pageX, eff, half) : eff + half * 0.6
+      this.pageX = this.ready ? pageGoal(this.pageX, eff, half) : firstPage(eff, half)
       goal = { x: this.pageX, y: frame.y, z: frame.z, zoom: frame.zoom }
     }
     if (!this.ready || input.snap) {

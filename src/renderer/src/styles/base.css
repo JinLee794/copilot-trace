@@ -224,7 +224,9 @@ kbd {
 }
 
 .link-button {
-  display: inline;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--lavender);
   font-size: inherit;
   text-decoration: underline;
@@ -326,6 +328,9 @@ select {
     no-repeat right 9px center;
   cursor: pointer;
   max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 select:hover {

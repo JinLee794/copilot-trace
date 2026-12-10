@@ -68,6 +68,18 @@ function readTheme(el: Element): Theme {
   }
 }
 
+/** A ruler label. The base layer measures them; the top layer draws them so it can step aside for the needle. */
+interface RulerLabel {
+  x: number
+  w: number
+  text: string
+  center: boolean
+  alpha: number
+}
+
+/** Clearance between the needle's marker and a ruler label, in pixels. */
+const NEEDLE_CLEAR = 10
+
 interface Model {
   derived: Derived
   /** Zoom relative to "fit everything", and the axis unit at the left edge of the plot. */
@@ -80,6 +92,7 @@ interface Model {
   /** Auto-scroll is paused until this time so a manual pan or zoom is not undone by the playhead. */
   hold: number
   theme: Theme
+  labels: RulerLabel[]
   base: CanvasRenderingContext2D | null
   top: CanvasRenderingContext2D | null
   frame: number
@@ -209,6 +222,7 @@ function drawBase(m: Model): void {
   ctx.clearRect(0, 0, m.w, m.h)
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'left'
+  m.labels = []
 
   ctx.font = `600 11px ${FONT}`
   for (let t = 0; t < TRACKS.length; t++) {
@@ -255,7 +269,8 @@ function drawBase(m: Model): void {
     ctx.moveTo(tick, RULER - 6)
     ctx.lineTo(tick, RULER - 1)
     ctx.stroke()
-    ctx.fillText(formatOffset(d.steps[d.order[p]].t0 - d.t0), x + 3, RULER - 12)
+    const text = formatOffset(d.steps[d.order[p]].t0 - d.t0)
+    m.labels.push({ x: x + 3, w: ctx.measureText(text).width, text, center: false, alpha: 1 })
     nextLabel = x + 64
   }
 
@@ -298,10 +313,9 @@ function drawBase(m: Model): void {
     }
     ctx.stroke()
     if ((gapEnd - gapStart) * sc >= 44 && cx < m.w - PAD - 92) {
-      ctx.textAlign = 'center'
+      const text = `⋯ ${formatDuration(b.ms)}`
       ctx.font = `500 10.5px ${MONO}`
-      ctx.fillText(`⋯ ${formatDuration(b.ms)}`, cx, RULER - 12)
-      ctx.textAlign = 'left'
+      m.labels.push({ x: cx, w: ctx.measureText(text).width, text, center: true, alpha: 0.7 })
     }
   }
   ctx.globalAlpha = 1
@@ -348,6 +362,19 @@ function drawTop(m: Model): void {
   }
   if (m.hover >= 0 && m.hover < n && m.hover !== p) outline(m.hover, theme.text, 1)
   outline(p, theme.lavender, 2)
+
+  // Ruler labels step aside for the needle instead of printing underneath it.
+  ctx.font = `500 10.5px ${MONO}`
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'left'
+  ctx.fillStyle = theme.muted
+  for (const label of m.labels) {
+    const left = label.center ? label.x - label.w / 2 : label.x
+    if (x > left - NEEDLE_CLEAR && x < left + label.w + NEEDLE_CLEAR) continue
+    ctx.globalAlpha = label.alpha
+    ctx.fillText(label.text, left, RULER - 12)
+  }
+  ctx.globalAlpha = 1
 
   const asking = !playhead.playing && isQuestion(step)
   const color = asking ? theme.amber : theme.lavender
@@ -436,6 +463,7 @@ const newModel = (derived: Derived): Model => ({
   hover: -1,
   hold: 0,
   theme: { lane: '#1c2442', line: '#2a3358', muted: '#98a0c4', text: '#e8eaf6', lavender: '#b9b4f5', amber: '#f2b84b', coral: '#ef7a6b', ink: '#0f1426' },
+  labels: [],
   base: null,
   top: null,
   frame: 0,

@@ -1,5 +1,5 @@
 // The paper diorama as three.js objects. Everything here is flat cutouts standing in a shallow 3D space: terraced lanes
-// of folded cardstock, upright cards, a ribbon of beads, and a billboarded head. Nothing is mounted per raw log record:
+// of folded cardstock, upright cards, a route of beads and stripes, and a billboarded head. Nothing is mounted per raw log record:
 // a fixed pool of card meshes is re-assigned as the camera moves, and card pictures are painted on demand.
 import {
   AddEquation,
@@ -28,15 +28,26 @@ import {
   type MeshBasicMaterialParameters,
   type Texture
 } from 'three'
-import type { SceneLayout } from '@core/layout'
+import { X_STEP, type SceneLayout } from '@core/layout'
 import type { TraceStep } from '@core/types'
-import { AVATAR_HOVER, AVATAR_SIZE, CARD_DZ, CARD_H, CARD_W, YAW, pathPoint, windowRange, type Point3 } from './camera'
-import { CardTextures, paintAvatarSheet, paintGrain, paintPlaceholder, paintRing, paintShadow, rng, toTexture, type Mood } from './paint'
+import { AVATAR_HOVER, AVATAR_SIZE, CARD_DZ, CARD_H, CARD_W, PATH_DY, PATH_DZ, YAW, pathPoint, windowRange, type Point3 } from './camera'
+import { CardTextures, paintAvatarSheet, paintDash, paintGrain, paintPlaceholder, paintRing, paintShadow, rng, toTexture, type Mood } from './paint'
 import { LANE_COLORS, PAPER } from './theme'
 
 /** Card meshes in the pool: the most cards that are ever on screen at once. */
 export const CARD_SLOTS = 96
 const TRAIL_DOTS = 9
+/** The route is only drawn near the head: this many steps behind it (solid) and ahead of it (dashed). */
+const ROUTE_BACK = 4
+const ROUTE_AHEAD = 2
+/** Half the width of the lane stripes and the route along a lane; the route thins where it crosses between lanes. */
+const STRIPE_HALF = 0.055
+/** Two cards of one lane are joined by a stripe only when they are close in time (a few steps apart at most). */
+const STRIPE_REACH = X_STEP * 3.2
+/** Extra positions past the card window for the stripes, so one that starts inside the window is not cut short. */
+const STRIPE_PAD = 8
+/** World units per dash and gap. */
+const DASH_PERIOD = 0.42
 const MOOD_OFFSET: Record<Mood, [number, number]> = { idle: [0, 0.5], wait: [0.5, 0.5], error: [0, 0], done: [0.5, 0] }
 
 export interface WorldFrame {
@@ -107,7 +118,7 @@ const setMap = (material: ShaderMaterial, texture: Texture): void => {
   material.uniforms.map.value = texture
 }
 
-/** Plain colour for the ribbon, beads and trail. Drawn without depth testing so the path never sinks into a terrace riser. */
+/** Plain colour for the stripes, route, beads and trail. Drawn without depth testing so the path never sinks into a terrace riser. */
 function flatMaterial(color: string | number, params: MeshBasicMaterialParameters = {}): MeshBasicMaterial {
   return new MeshBasicMaterial({ color, depthTest: false, depthWrite: false, side: DoubleSide, ...params })
 }
@@ -127,11 +138,17 @@ export class PaperWorld {
   private readonly avatarTexture = toTexture(paintAvatarSheet())
   private readonly ringTextures = [toTexture(paintRing('#8f86ee', 'rgba(143,134,238,0.85)')), toTexture(paintRing('#7f9cf5', 'rgba(127,156,245,0.7)'))]
 
+  private readonly dashTexture = toTexture(paintDash(), { repeat: true })
+
   private terrain: Mesh | null = null
-  private ribbonRest: Mesh | null = null
-  private ribbonDone: Mesh | null = null
-  private ribbonSub = 0
-  private ribbonSegs = 0
+  /** One thin stripe along each lane, through the cards that Copilot worked on there close together in time. */
+  private stripes: Mesh | null = null
+  private stripeEnd: Uint32Array = new Uint32Array(0)
+  /** The chronological route near the head: solid behind it, dashed ahead. Both are windows onto one strip. */
+  private routeDone: Mesh | null = null
+  private routeAhead: Mesh | null = null
+  private routeSub = 0
+  private routeSegs = 0
 
   private readonly cardGeometry = new PlaneGeometry(CARD_W, CARD_H).translate(0, CARD_H / 2, 0)
   private readonly slots: Slot[] = []
@@ -253,7 +270,7 @@ export class PaperWorld {
     this.beadOuter.count = 0
     this.beadInner.count = 0
     this.buildTerrain(layout)
-    this.buildRibbon(layout)
+    this.buildPaths(layout)
     this.avatar.visible = layout.order.length > 0
     this.groundShadow.visible = layout.order.length > 0
   }
@@ -320,27 +337,98 @@ export class PaperWorld {
     this.root.add(this.terrain)
   }
 
-  private buildRibbon(layout: SceneLayout): void {
-    for (const mesh of [this.ribbonRest, this.ribbonDone]) {
+  /** The lane stripes and the route near the head. Both are flat strips on the ground, drawn without depth testing. */
+  private buildPaths(layout: SceneLayout): void {
+    for (const mesh of [this.stripes, this.routeDone, this.routeAhead]) {
       if (!mesh) continue
       this.root.remove(mesh)
       mesh.geometry.dispose()
       ;(mesh.material as MeshBasicMaterial).dispose()
     }
-    this.ribbonRest = this.ribbonDone = null
+    this.stripes = this.routeDone = this.routeAhead = null
+    this.stripeEnd = new Uint32Array(0)
+    this.routeSub = 0
+    this.routeSegs = 0
     const n = layout.order.length
-    this.ribbonSub = 0
-    this.ribbonSegs = 0
     if (n < 2) return
 
+    this.buildStripes(layout)
+    this.buildRoute(layout)
+  }
+
+  private buildStripes(layout: SceneLayout): void {
+    const n = layout.order.length
+    const last = new Int32Array(layout.lanes.length).fill(-1)
+    const from: number[] = []
+    const to: number[] = []
+    for (let pos = 0; pos < n; pos++) {
+      const lane = layout.lane[pos]
+      const prev = last[lane]
+      if (prev >= 0 && layout.x[pos] - layout.x[prev] <= STRIPE_REACH) {
+        from.push(prev)
+        to.push(pos)
+      }
+      last[lane] = pos
+    }
+    const count = from.length
+    if (count === 0) return
+
+    const position = new Float32Array(count * 4 * 3)
+    const index = new Uint32Array(count * 6)
+    const end = new Uint32Array(count)
+    for (let k = 0; k < count; k++) {
+      const y = layout.y[from[k]] + PATH_DY
+      const z = layout.z[from[k]] + PATH_DZ
+      const x0 = layout.x[from[k]]
+      const x1 = layout.x[to[k]]
+      position.set([x0, y, z - STRIPE_HALF, x0, y, z + STRIPE_HALF, x1, y, z - STRIPE_HALF, x1, y, z + STRIPE_HALF], k * 12)
+      const v = k * 4
+      index.set([v, v + 1, v + 2, v + 1, v + 3, v + 2], k * 6)
+      end[k] = to[k]
+    }
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new BufferAttribute(position, 3))
+    geometry.setIndex(new BufferAttribute(index, 1))
+    this.stripes = new Mesh(geometry, flatMaterial('#aaa3ee'))
+    this.stripes.renderOrder = 1
+    this.stripes.frustumCulled = false
+    this.stripes.geometry.setDrawRange(0, 0)
+    this.root.add(this.stripes)
+    this.stripeEnd = end
+  }
+
+  /** First stripe whose far end is at position `pos` or later. */
+  private stripeAt(pos: number): number {
+    let lo = 0
+    let hi = this.stripeEnd.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (this.stripeEnd[mid] < pos) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
+
+  private showStripes(lo: number, hi: number): void {
+    if (!this.stripes) return
+    const first = this.stripeAt(lo)
+    const past = this.stripeAt(hi + STRIPE_PAD + 1)
+    this.stripes.geometry.setDrawRange(first * 6, Math.max(0, past - first) * 6)
+  }
+
+  private buildRoute(layout: SceneLayout): void {
+    const n = layout.order.length
     const sub = n <= 600 ? 6 : n <= 2000 ? 4 : n <= 5000 ? 2 : 1
     const samples = (n - 1) * sub + 1
-    const hw = 0.075
     const position = new Float32Array(samples * 2 * 3)
+    const uv = new Float32Array(samples * 2 * 2)
     const index = new Uint32Array((samples - 1) * 6)
     const a: Point3 = { x: 0, y: 0, z: 0 }
     const b: Point3 = { x: 0, y: 0, z: 0 }
     const p: Point3 = { x: 0, y: 0, z: 0 }
+    let along = 0
+    let lastX = 0
+    let lastZ = 0
     for (let k = 0; k < samples; k++) {
       const u = k / sub
       pathPoint(layout, u, p)
@@ -351,8 +439,14 @@ export class PaperWorld {
       const len = Math.hypot(tx, tz) || 1
       tx /= len
       tz /= len
+      // Along a lane the route is as wide as a stripe; where it crosses between lanes it thins to a thread.
+      const hw = STRIPE_HALF * (1 - 0.45 * Math.abs(tz))
       // Perpendicular on the ground plane.
       position.set([p.x + tz * hw, p.y, p.z - tx * hw, p.x - tz * hw, p.y, p.z + tx * hw], k * 6)
+      if (k > 0) along += Math.hypot(p.x - lastX, p.z - lastZ)
+      lastX = p.x
+      lastZ = p.z
+      uv.set([along / DASH_PERIOD, 0, along / DASH_PERIOD, 1], k * 4)
     }
     for (let k = 0; k < samples - 1; k++) {
       const v = k * 2
@@ -360,20 +454,32 @@ export class PaperWorld {
     }
     const positions = new BufferAttribute(position, 3)
     const indices = new BufferAttribute(index, 1)
-    const make = (color: string, order: number): Mesh => {
+    const make = (material: MeshBasicMaterial, withUv: boolean): Mesh => {
       const geometry = new BufferGeometry()
       geometry.setAttribute('position', positions)
+      if (withUv) geometry.setAttribute('uv', new BufferAttribute(uv, 2))
       geometry.setIndex(indices)
-      const mesh = new Mesh(geometry, flatMaterial(color))
-      mesh.renderOrder = order
+      const mesh = new Mesh(geometry, material)
+      mesh.renderOrder = 2
       mesh.frustumCulled = false
       this.root.add(mesh)
       return mesh
     }
-    this.ribbonRest = make('#cdc8f3', 1)
-    this.ribbonDone = make(PAPER.lavenderDeep, 2)
-    this.ribbonSub = sub
-    this.ribbonSegs = samples - 1
+    this.routeDone = make(flatMaterial(PAPER.lavenderDeep), false)
+    this.routeAhead = make(flatMaterial(PAPER.lavenderDeep, { transparent: true, alphaMap: this.dashTexture }), true)
+    this.routeDone.geometry.setDrawRange(0, 0)
+    this.routeAhead.geometry.setDrawRange(0, 0)
+    this.routeSub = sub
+    this.routeSegs = samples - 1
+  }
+
+  private showRoute(u: number): void {
+    if (!this.routeDone || !this.routeAhead || this.routeSub === 0) return
+    const done = Math.min(this.routeSegs, Math.floor(Math.max(0, u) * this.routeSub))
+    const back = Math.max(0, done - ROUTE_BACK * this.routeSub)
+    const ahead = Math.min(this.routeSegs, done + ROUTE_AHEAD * this.routeSub)
+    this.routeDone.geometry.setDrawRange(back * 6, (done - back) * 6)
+    this.routeAhead.geometry.setDrawRange(done * 6, (ahead - done) * 6)
   }
 
   // --- card pool ----------------------------------------------------------------------------------------------------
@@ -465,15 +571,13 @@ export class PaperWorld {
       this.winLo = lo
       this.winHi = hi
       this.setBeads(lo, hi)
+      this.showStripes(lo, hi)
     }
 
     this.placeRing(this.ringSelected, f.selectedPos)
     this.placeRing(this.ringHover, f.hoverPos === f.selectedPos ? -1 : f.hoverPos)
 
-    if (this.ribbonDone && this.ribbonSub > 0) {
-      const done = Math.min(this.ribbonSegs, Math.floor(Math.max(0, f.u) * this.ribbonSub))
-      this.ribbonDone.geometry.setDrawRange(0, done * 6)
-    }
+    this.showRoute(f.u)
 
     this.updateHead(f, layout)
 
@@ -553,7 +657,7 @@ export class PaperWorld {
 
   dispose(): void {
     this.textures.clear()
-    for (const texture of [this.grain, this.placeholder, this.shadowTexture, this.avatarTexture, ...this.ringTextures]) texture.dispose()
+    for (const texture of [this.grain, this.placeholder, this.shadowTexture, this.avatarTexture, this.dashTexture, ...this.ringTextures]) texture.dispose()
     this.root.traverse((object) => {
       const mesh = object as Mesh
       if (mesh.geometry && mesh.geometry !== this.cardGeometry) mesh.geometry.dispose()

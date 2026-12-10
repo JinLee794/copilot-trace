@@ -143,6 +143,7 @@
 
 .tabs {
   display: flex;
+  flex-shrink: 0;
   align-self: stretch;
   gap: 2px;
 }
@@ -152,6 +153,7 @@
   padding: 0 12px;
   color: var(--muted);
   font-weight: 600;
+  white-space: nowrap;
   transition: color 0.12s;
 }
 
@@ -569,6 +571,21 @@
 }
 
 @media (max-width: 1100px) {
+  .filterbar {
+    gap: 6px 10px;
+    padding: 6px 12px;
+  }
+
+  .chips {
+    gap: 4px;
+  }
+
+  .chip {
+    gap: 5px;
+    padding: 0 8px 0 7px;
+    font-size: 11.5px;
+  }
+
   .transport-caption {
     display: none;
   }

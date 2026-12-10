@@ -665,6 +665,16 @@ export function paintRing(color: string, glow: string): HTMLCanvasElement {
   return canvas
 }
 
+/** One dash and one gap, repeated along the route still to come. Meant as an alpha map: only its green channel is read. */
+export function paintDash(): HTMLCanvasElement {
+  const [canvas, ctx] = make(32, 2)
+  ctx.fillStyle = '#000000'
+  ctx.fillRect(0, 0, 32, 2)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, 18, 2)
+  return canvas
+}
+
 export function paintGrain(): HTMLCanvasElement {
   const [canvas, ctx] = make(128, 128)
   ctx.fillStyle = '#ffffff'

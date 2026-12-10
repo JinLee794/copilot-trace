@@ -6,6 +6,7 @@ dist/
 .DS_Store
 coverage/
 test-results/
+.impeccable/
 # Local captures and scratch evidence are never committed
 .trace-local/
 *.local.jsonl
