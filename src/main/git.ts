@@ -4,6 +4,11 @@
 // placed in an argument list is a literal, a validated ref, or a path taken from our own parsed git output;
 // and the environment and config are stripped of anything that could run a program or redirect git to
 // another repository (see SAFE_GIT_ARGS and gitEnvironment).
+//
+// Content filters need per-repository care. Git runs a configured clean/process filter whenever it compares
+// the working tree with the index, and no flag disables that, so every driver the configuration defines (from
+// any scope) is switched off with `-c filter.<name>.*=` overrides (see FilterGuard). If that cannot be done
+// safely, commands that could reach a filter are refused instead.
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants as fsConstants } from 'node:fs'
@@ -65,10 +70,18 @@ const MIN_DIFF_OUTPUT_BYTES = 16 * 1024 * 1024
 const LARGE_OUTPUT_BYTES = 64 * 1024 * 1024
 const BINARY_SNIFF_BYTES = 8000
 const UNTRACKED_READ_CONCURRENCY = 12
+const FILTER_SCAN_BYTES = 256 * 1024
+const MAX_FILTER_DRIVERS = 32
 
 const REF_PATTERN = /^[A-Za-z0-9._/@+~^:-]{1,200}$/
 const SHA_PATTERN = /^[0-9a-f]{40,64}$/
 const REF_FORMAT = '%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)'
+
+// Driver names reach git as `-c filter.<name>.<variable>=`. Git splits that at the first `=` and accepts
+// keys it cannot represent without complaint, so only plain names are overridden and anything else is refused.
+const FILTER_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/
+const FILTER_CONFIG_REGEXP = '^filter\\..*\\.(clean|smudge|process|required)$'
+const FILTER_KEY_PATTERN = /^filter\.([\s\S]*)\.(?:clean|smudge|process|required)$/i
 
 /** The only subcommands this service may run. All of them are read-only. */
 type GitSubcommand =
@@ -80,6 +93,7 @@ type GitSubcommand =
   | 'diff'
   | 'ls-files'
   | 'cat-file'
+  | 'config'
 
 /**
  * Prefix of every invocation: no pager, no index rewrites, no program execution driven by repository config,
@@ -103,7 +117,27 @@ const SAFE_GIT_ARGS: readonly string[] = [
   '--literal-pathspecs'
 ]
 
-const DIFF_FLAGS: readonly string[] = ['--no-color', '--no-ext-diff', '--no-textconv', '-M']
+/**
+ * Flags of every diff. A submodule's own configuration (its fsmonitor, filters and external diff) would run if git
+ * looked inside it, so `dirty` stops git from inspecting its working tree and `short` from diffing its history;
+ * a changed submodule commit is still listed. Global `-c` overrides do not help here: they cover this
+ * repository's filter drivers, not those a nested repository defines for itself.
+ */
+const DIFF_FLAGS: readonly string[] = [
+  '--no-color',
+  '--no-ext-diff',
+  '--no-textconv',
+  '--ignore-submodules=dirty',
+  '--submodule=short',
+  '-M'
+]
+
+const STATUS_FLAGS: readonly string[] = [
+  '--porcelain=v1',
+  '-z',
+  '--untracked-files=normal',
+  '--ignore-submodules=dirty'
+]
 
 /** Variables that can redirect git to another repository/config or make it execute a program. */
 const BLOCKED_ENV =
@@ -127,6 +161,12 @@ interface RunOptions {
   allowTruncate?: boolean
 }
 
+interface GuardedRunOptions extends RunOptions {
+  guard: FilterGuard
+  /** The command compares committed objects only, which no content filter can reach. */
+  treeOnly?: boolean
+}
+
 interface RunResult {
   code: number
   stdout: Buffer
@@ -134,8 +174,23 @@ interface RunResult {
   truncated: boolean
 }
 
+/** Either `-c` overrides that switch off every content filter the configuration defines, or why that is unsafe. */
+type FilterGuard = { ok: true; args: readonly string[] } | { ok: false; reason: string }
+
+interface RepoRecord {
+  root: string
+  /** Replaced whenever the repository's filter configuration is read again. */
+  filters: FilterGuard
+}
+
+/** A repository directory and the filter guard in force for one operation. */
+interface RepoScope {
+  cwd: string
+  guard: FilterGuard
+}
+
 interface CompareRecord {
-  repoRoot: string
+  repo: RepoRecord
   mergeBaseSha: string
   /** Null when the head side is the working tree. */
   headSha: string | null
@@ -165,7 +220,7 @@ export class GitService {
   private readonly maxDiffBytes: number
   private readonly maxFileBytes: number
   private readonly timeoutMs: number
-  private readonly repos = new Map<string, string>()
+  private readonly repos = new Map<string, RepoRecord>()
   private readonly compares = new Map<string, CompareRecord>()
 
   constructor(options: GitServiceOptions = {}) {
@@ -187,24 +242,26 @@ export class GitService {
     const start = resolve(dir)
     if (!(await isDirectory(start))) throw new GitError('not-a-repo', `Folder not found: ${start}`)
 
-    const top = await this.run('rev-parse', ['--show-toplevel'], { cwd: start, okExit: [128] })
+    const top = await this.runUnguarded('rev-parse', ['--show-toplevel'], { cwd: start, okExit: [128] })
     if (top.code !== 0) throw new GitError('not-a-repo', firstLine(top.stderr) || 'Not a Git repository')
     const root = resolve(stripFinalNewline(top.stdout.toString('utf8')))
 
+    const repo: RepoRecord = { root, filters: await this.scanFilters(root) }
+    const scope: RepoScope = { cwd: root, guard: repo.filters }
+
     const [head, branch, originHead, refList, status] = await Promise.all([
-      this.run('rev-parse', ['--verify', '--quiet', 'HEAD^{commit}'], { cwd: root, okExit: [1] }),
-      this.run('symbolic-ref', ['--quiet', 'HEAD'], { cwd: root, okExit: [1] }),
-      this.run('symbolic-ref', ['--quiet', 'refs/remotes/origin/HEAD'], { cwd: root, okExit: [1] }),
+      this.run('rev-parse', ['--verify', '--quiet', 'HEAD^{commit}'], { ...scope, okExit: [1] }),
+      this.run('symbolic-ref', ['--quiet', 'HEAD'], { ...scope, okExit: [1] }),
+      this.run('symbolic-ref', ['--quiet', 'refs/remotes/origin/HEAD'], { ...scope, okExit: [1] }),
       this.run(
         'for-each-ref',
         ['--sort=refname', '--sort=-creatordate', `--format=${REF_FORMAT}`, 'refs/heads', 'refs/remotes', 'refs/tags'],
-        { cwd: root, maxBuffer: LARGE_OUTPUT_BYTES }
+        { ...scope, maxBuffer: LARGE_OUTPUT_BYTES }
       ),
-      this.run('status', ['--porcelain=v1', '-z', '--untracked-files=normal'], {
-        cwd: root,
-        maxBuffer: SMALL_OUTPUT_BYTES,
-        allowTruncate: true
-      })
+      // `status` compares the working tree with the index, which is when git runs content filters.
+      scope.guard.ok
+        ? this.run('status', STATUS_FLAGS, { ...scope, maxBuffer: SMALL_OUTPUT_BYTES, allowTruncate: true })
+        : Promise.resolve(null)
     ])
 
     const headSha = head.stdout.toString('utf8').trim()
@@ -222,13 +279,14 @@ export class GitService {
       headSha,
       defaultBase,
       refs: limitRefs(allRefs, headRef, defaultBase),
-      dirty: status.stdout.length > 0 || status.truncated
+      // Unknown counts as dirty, so the working-tree view explains why it is unavailable instead of looking empty.
+      dirty: status === null || status.stdout.length > 0 || status.truncated
     }
     if (typeof sessionCwd === 'string' && sessionCwd !== '') {
       info.sessionPrefix = await sessionPrefixFor(root, sessionCwd)
     }
 
-    remember(this.repos, info.token, root, MAX_REMEMBERED_REPOS)
+    remember(this.repos, info.token, repo, MAX_REMEMBERED_REPOS)
     return info
   }
 
@@ -237,20 +295,28 @@ export class GitService {
    * `head` may be WORKTREE_HEAD to include uncommitted and untracked changes.
    */
   async compare(repoToken: string, base: string, head: string): Promise<ChangeSet> {
-    const root = typeof repoToken === 'string' ? this.repos.get(repoToken) : undefined
-    if (root === undefined) throw new GitError('unknown-token', 'Unknown repository handle')
+    const repo = typeof repoToken === 'string' ? this.repos.get(repoToken) : undefined
+    if (repo === undefined) throw new GitError('unknown-token', 'Unknown repository handle')
 
     const worktree = head === WORKTREE_HEAD
-    const baseSha = await this.resolveCommit(root, base, 'base')
-    const headSha = await this.resolveCommit(root, worktree ? 'HEAD' : head, 'head')
-    const mergeBaseSha = await this.mergeBase(root, baseSha, headSha)
+    // Reject both refs before any process is spawned, so a bad head never costs a git call.
+    assertValidRef(base, 'base')
+    if (!worktree) assertValidRef(head, 'head')
+
+    // Read again so a driver added since the repository was opened is switched off too.
+    const scope: RepoScope = { cwd: repo.root, guard: await this.refreshFilters(repo) }
+    if (worktree && !scope.guard.ok) throw new GitError('failed', scope.guard.reason)
+
+    const baseSha = await this.resolveCommit(scope, base, 'base')
+    const headSha = await this.resolveCommit(scope, worktree ? 'HEAD' : head, 'head')
+    const mergeBaseSha = await this.mergeBase(scope, baseSha, headSha)
 
     const range = worktree ? [mergeBaseSha] : [mergeBaseSha, headSha]
-    const listOptions = { cwd: root, maxBuffer: LARGE_OUTPUT_BYTES }
+    const listOptions = { ...scope, treeOnly: !worktree, maxBuffer: LARGE_OUTPUT_BYTES }
     const [nameStatus, numstat, untrackedList] = await Promise.all([
       this.run('diff', [...DIFF_FLAGS, '--name-status', '-z', ...range, '--'], listOptions),
       this.run('diff', [...DIFF_FLAGS, '--numstat', '-z', ...range, '--'], listOptions),
-      worktree ? this.listUntracked(root) : Promise.resolve({ paths: [], truncated: false })
+      worktree ? this.listUntracked(scope) : Promise.resolve({ paths: [], truncated: false })
     ])
 
     const tracked = toChangedFiles(
@@ -259,7 +325,7 @@ export class GitService {
     )
     const trackedPaths = new Set(tracked.map((file) => file.path))
     const untracked = await this.describeUntracked(
-      root,
+      repo.root,
       untrackedList.paths.filter((path) => !trackedPaths.has(path))
     )
 
@@ -273,7 +339,7 @@ export class GitService {
       this.compares,
       compareId,
       {
-        repoRoot: root,
+        repo,
         mergeBaseSha,
         headSha: recordedHeadSha,
         files: new Map(files.map((file) => [file.path, { ...file }]))
@@ -283,7 +349,7 @@ export class GitService {
 
     return {
       compareId,
-      repoName: basename(root) || root,
+      repoName: basename(repo.root) || repo.root,
       base,
       head,
       baseSha,
@@ -313,11 +379,14 @@ export class GitService {
     if (file.binary) return { ...result, binary: true }
     if (file.untracked) return this.untrackedDiff(compare, file, result)
 
-    const args = [...DIFF_FLAGS, '--submodule=short', '-U3', compare.mergeBaseSha]
+    const args = [...DIFF_FLAGS, '-U3', compare.mergeBaseSha]
     if (compare.headSha !== null) args.push(compare.headSha)
     args.push('--', ...(file.oldPath !== undefined ? [file.oldPath, file.path] : [file.path]))
+    const worktree = compare.headSha === null
     const output = await this.run('diff', args, {
-      cwd: compare.repoRoot,
+      cwd: compare.repo.root,
+      guard: worktree ? await this.refreshFilters(compare.repo) : compare.repo.filters,
+      treeOnly: !worktree,
       maxBuffer: Math.max(this.maxDiffBytes * 8, MIN_DIFF_OUTPUT_BYTES),
       allowTruncate: true
     })
@@ -350,35 +419,82 @@ export class GitService {
     const missing: FileContent = { path: file.path, side, exists: false, binary: false, truncated: false, text: '' }
     const present: FileContent = { ...missing, exists: true }
 
+    const scope: RepoScope = { cwd: compare.repo.root, guard: compare.repo.filters }
     if (side === 'base') {
       if (file.status === 'A') return missing
-      return this.blobContent(compare.repoRoot, `${compare.mergeBaseSha}:${file.oldPath ?? file.path}`, present)
+      return this.blobContent(scope, `${compare.mergeBaseSha}:${file.oldPath ?? file.path}`, present)
     }
     if (file.status === 'D') return missing
     if (compare.headSha !== null) {
-      return this.blobContent(compare.repoRoot, `${compare.headSha}:${file.path}`, present)
+      return this.blobContent(scope, `${compare.headSha}:${file.path}`, present)
     }
 
-    const read = await readWorktreeFile(compare.repoRoot, file.path, this.maxFileBytes)
+    const read = await readWorktreeFile(compare.repo.root, file.path, this.maxFileBytes)
     if (read.kind === 'missing') return missing
     if (read.kind !== 'file') return present
     return describeContent(present, read.bytes, read.size > read.bytes.length)
   }
 
-  private async run(command: GitSubcommand, args: readonly string[], options: RunOptions): Promise<RunResult> {
+  /**
+   * Runs a command that may read the working tree. Every content filter the configuration defines is switched off
+   * first; when that is not possible, the commands that could reach a filter are refused instead. `treeOnly`
+   * marks a diff between two commits, which reads objects only.
+   */
+  private async run(command: GitSubcommand, args: readonly string[], options: GuardedRunOptions): Promise<RunResult> {
+    const { guard, treeOnly, ...runOptions } = options
+    const readsWorkingTree = command === 'status' || (command === 'diff' && treeOnly !== true)
+    if (!guard.ok && readsWorkingTree) throw new GitError('failed', guard.reason)
+    return this.exec(command, guard.ok ? guard.args : [], args, runOptions)
+  }
+
+  /** For the calls that must run before a repository's filters are known. Neither of them can reach a filter. */
+  private runUnguarded(
+    command: 'rev-parse' | 'config',
+    args: readonly string[],
+    options: RunOptions
+  ): Promise<RunResult> {
+    return this.exec(command, [], args, options)
+  }
+
+  private async exec(
+    command: GitSubcommand,
+    overrides: readonly string[],
+    args: readonly string[],
+    options: RunOptions
+  ): Promise<RunResult> {
     try {
-      const { stdout, stderr } = await execFileAsync(this.gitBinary, [...SAFE_GIT_ARGS, command, ...args], {
-        cwd: options.cwd,
-        env: gitEnvironment(),
-        timeout: this.timeoutMs,
-        maxBuffer: options.maxBuffer ?? SMALL_OUTPUT_BYTES,
-        windowsHide: true,
-        encoding: 'buffer'
-      })
+      const { stdout, stderr } = await execFileAsync(
+        this.gitBinary,
+        [...SAFE_GIT_ARGS, ...overrides, command, ...args],
+        {
+          cwd: options.cwd,
+          env: gitEnvironment(),
+          timeout: this.timeoutMs,
+          maxBuffer: options.maxBuffer ?? SMALL_OUTPUT_BYTES,
+          windowsHide: true,
+          encoding: 'buffer'
+        }
+      )
       return { code: 0, stdout, stderr: stderr.toString('utf8'), truncated: false }
     } catch (error) {
       return this.interpretFailure(error instanceof Error ? error : new Error(String(error)), command, options)
     }
+  }
+
+  private async refreshFilters(repo: RepoRecord): Promise<FilterGuard> {
+    repo.filters = await this.scanFilters(repo.root)
+    return repo.filters
+  }
+
+  /** Reads every `filter.<name>.*` setting, from the repository and from the user and system configuration. */
+  private async scanFilters(root: string): Promise<FilterGuard> {
+    const result = await this.runUnguarded('config', ['--null', '--get-regexp', FILTER_CONFIG_REGEXP], {
+      cwd: root,
+      okExit: [1],
+      maxBuffer: FILTER_SCAN_BYTES,
+      allowTruncate: true
+    })
+    return guardFromConfig(result)
   }
 
   private async interpretFailure(failure: ExecFailure, command: GitSubcommand, options: RunOptions): Promise<RunResult> {
@@ -410,10 +526,10 @@ export class GitService {
     throw new GitError('failed', `git ${command} could not run: ${firstLine(failure.message)}`)
   }
 
-  private async resolveCommit(root: string, ref: unknown, label: 'base' | 'head'): Promise<string> {
-    if (!isValidRef(ref)) throw new GitError('bad-ref', `Invalid ${label} reference`)
+  private async resolveCommit(scope: RepoScope, ref: unknown, label: 'base' | 'head'): Promise<string> {
+    assertValidRef(ref, label)
     const result = await this.run('rev-parse', ['--verify', '--quiet', `${ref}^{commit}`], {
-      cwd: root,
+      ...scope,
       okExit: [1, 128]
     })
     const sha = result.stdout.toString('utf8').trim()
@@ -423,8 +539,8 @@ export class GitService {
     return sha
   }
 
-  private async mergeBase(root: string, baseSha: string, headSha: string): Promise<string> {
-    const result = await this.run('merge-base', [baseSha, headSha], { cwd: root, okExit: [1] })
+  private async mergeBase(scope: RepoScope, baseSha: string, headSha: string): Promise<string> {
+    const result = await this.run('merge-base', [baseSha, headSha], { ...scope, okExit: [1] })
     const sha = result.stdout.toString('utf8').trim()
     if (result.code !== 0 || !SHA_PATTERN.test(sha)) {
       throw new GitError('no-merge-base', 'These references share no common history')
@@ -432,9 +548,9 @@ export class GitService {
     return sha
   }
 
-  private async listUntracked(root: string): Promise<{ paths: string[]; truncated: boolean }> {
+  private async listUntracked(scope: RepoScope): Promise<{ paths: string[]; truncated: boolean }> {
     const result = await this.run('ls-files', ['--others', '--exclude-standard', '-z'], {
-      cwd: root,
+      ...scope,
       maxBuffer: UNTRACKED_LIST_BYTES,
       allowTruncate: true
     })
@@ -468,7 +584,7 @@ export class GitService {
   }
 
   private async untrackedDiff(compare: CompareRecord, file: ChangedFile, result: FileDiff): Promise<FileDiff> {
-    const read = await readWorktreeFile(compare.repoRoot, file.path, this.maxFileBytes)
+    const read = await readWorktreeFile(compare.repo.root, file.path, this.maxFileBytes)
     if (read.kind === 'missing') return { ...result, note: 'File no longer exists' }
     if (read.kind === 'symlink') return { ...result, note: 'Symbolic link' }
     if (read.kind === 'other') return { ...result, note: 'Not a regular file' }
@@ -477,9 +593,9 @@ export class GitService {
     return { ...synthesizeAddedDiff(file.path, decodeUtf8(read.bytes, false)), byteLength: read.size }
   }
 
-  private async blobContent(root: string, objectSpec: string, present: FileContent): Promise<FileContent> {
+  private async blobContent(scope: RepoScope, objectSpec: string, present: FileContent): Promise<FileContent> {
     const output = await this.run('cat-file', ['blob', objectSpec], {
-      cwd: root,
+      ...scope,
       maxBuffer: this.maxFileBytes + 1,
       allowTruncate: true
     })
@@ -512,6 +628,53 @@ function gitEnvironment(): NodeJS.ProcessEnv {
 
 function isValidRef(ref: unknown): ref is string {
   return typeof ref === 'string' && REF_PATTERN.test(ref) && !ref.startsWith('-') && !ref.includes('..')
+}
+
+function assertValidRef(ref: unknown, label: 'base' | 'head'): asserts ref is string {
+  if (!isValidRef(ref)) throw new GitError('bad-ref', `Invalid ${label} reference`)
+}
+
+/**
+ * Turns the output of `git config --null --get-regexp` into overrides that blank every filter driver found.
+ * Records look like `filter.<name>.<variable>\n<value>\0`; the name may itself contain dots, so the variable is
+ * the last segment. Anything that cannot be overridden reliably makes the guard refuse rather than guess.
+ */
+function guardFromConfig(scan: RunResult): FilterGuard {
+  if (scan.truncated) return refuseWorkingTree('its Git filter settings are too large to inspect')
+
+  const names = new Set<string>()
+  for (const record of scan.stdout.toString('utf8').split('\0')) {
+    if (record === '') continue
+    const key = record.split('\n', 1)[0]
+    const name = FILTER_KEY_PATTERN.exec(key)?.[1]
+    if (name === undefined || !FILTER_NAME_PATTERN.test(name)) {
+      const shown = quoteForMessage(name ?? key)
+      return refuseWorkingTree(`it defines a Git filter named ${shown} that Trace cannot switch off safely`)
+    }
+    names.add(name)
+  }
+  if (names.size > MAX_FILTER_DRIVERS) {
+    const limit = `Trace can switch off at most ${MAX_FILTER_DRIVERS}`
+    return refuseWorkingTree(`it defines ${names.size} Git filters and ${limit}`)
+  }
+
+  const args = [...names].sort().flatMap((name) => [
+    '-c', `filter.${name}.clean=`,
+    '-c', `filter.${name}.smudge=`,
+    '-c', `filter.${name}.process=`,
+    // A required filter that is not applied makes git give up instead of carrying on.
+    '-c', `filter.${name}.required=false`
+  ])
+  return { ok: true, args }
+}
+
+function refuseWorkingTree(why: string): FilterGuard {
+  const advice = 'Compare committed branches or tags instead.'
+  return { ok: false, reason: `Uncommitted changes are unavailable because ${why}. ${advice}` }
+}
+
+function quoteForMessage(text: string): string {
+  return JSON.stringify(text.length > 40 ? `${text.slice(0, 40)}...` : text)
 }
 
 /** Renderer-supplied paths are only ever compared with the comparison's own file list, never used directly. */
