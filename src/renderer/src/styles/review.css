@@ -734,3 +734,27 @@ li.rp-file {
   margin-left: 10px;
   font-size: 13px;
 }
+
+/* Areas that changed or are in focus keep a readable label when the whole board is fitted. */
+.ri:is([data-changed], [data-lit], [data-selected]):not([data-dim]) .ri-name {
+  font-size: calc(9.5px * var(--ta, 1));
+  paint-order: stroke;
+  stroke: var(--ivory);
+  stroke-width: calc(3px * var(--ta, 1));
+  stroke-linejoin: round;
+}
+
+.ri:is([data-changed], [data-lit], [data-selected]):not([data-dim]) .ri-count {
+  font-size: calc(8.5px * var(--ta, 1));
+}
+
+.ri:is([data-changed], [data-lit], [data-selected]):not([data-dim]) .ri-count {
+  paint-order: stroke;
+  stroke: var(--ivory);
+  stroke-width: calc(3px * var(--ta, 1));
+}
+
+/* At reading size the count would run into the next island; the cutouts and the panel carry it. */
+.ri:is([data-changed], [data-lit]):not([data-selected], [data-dim]) .ri-count {
+  display: none;
+}

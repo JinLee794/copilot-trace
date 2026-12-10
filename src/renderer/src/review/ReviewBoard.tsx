@@ -185,7 +185,7 @@ function IslandShape({
       <polygon className="face face-side" points={pts(side)} />
       <polygon className="face face-top" points={pts(top)} />
       <text className="ri-name" x={labelAt.x} y={labelAt.y}>
-        {fitLabel(area.label, Math.max(32, labelPx - counts.length * 5.4 - 6))}
+        {fitLabel(area.label, Math.max(56, labelPx))}
         <tspan className="ri-count" dx={5}>
           {counts}
         </tspan>
@@ -209,7 +209,7 @@ function IslandShape({
 }
 
 /** Numbered stops over the islands a chapter visited, in recorded order. Order only: the line does not claim cause. */
-function Route({ board, route, current }: { board: Board; route: string[]; current: string | null }): ReactElement | null {
+function Route({ board, route, current, scale }: { board: Board; route: string[]; current: string | null; scale: number }): ReactElement | null {
   const stops = route
     .map((key) => board.byKey.get(key))
     .filter((i): i is number => i !== undefined)
@@ -229,8 +229,8 @@ function Route({ board, route, current }: { board: Board; route: string[]; curre
       <path className="rr-path" d={d} />
       {stops.map((p, i) => (
         <g key={i} className="rr-stop" data-current={i === currentAt || undefined}>
-          <circle cx={p.x} cy={p.y} r={7.5} />
-          <text x={p.x} y={p.y + 3.4} textAnchor="middle">
+          <circle cx={p.x} cy={p.y} r={7.5 * scale} />
+          <text x={p.x} y={p.y + 3.4 * scale} textAnchor="middle" style={{ fontSize: 8.5 * scale }}>
             {i + 1}
           </text>
         </g>
@@ -282,7 +282,10 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
   const [cam, setCam] = useState<{ board: Board; view: View } | null>(null)
   const view: View = cam && cam.board === board ? { ...cam.view, h: cam.view.w / aspect } : fit
   const limits = useMemo(() => ({ minW: fit.w / 6, maxW: fit.w * 2 }), [fit])
-  const textScale = size.w > 0 && view.w > 0 ? Math.min(1.4, Math.max(1, 9.5 / (10 * (size.w / view.w)))) : 1
+  const onScreen = size.w > 0 && view.w > 0 ? size.w / view.w : 1
+  const textScale = Math.min(1.4, Math.max(1, 9.5 / (10 * onScreen)))
+  // Changed, lit and selected areas and the route keep about 12px on screen when the whole board is fitted.
+  const activeScale = Math.min(2, Math.max(textScale, 12 / (9.5 * onScreen)))
   const live = useRef({ view, limits, board })
   useEffect(() => {
     live.current = { view, limits, board }
@@ -448,7 +451,7 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
             ref={svg}
             className="map-svg review-svg"
             viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
-            style={{ '--ts': textScale } as CSSProperties}
+            style={{ '--ts': textScale, '--ta': activeScale } as CSSProperties}
             role="group"
             aria-label={`Review board: ${plural(review.areas.length, 'area')}${changes.set ? `, ${plural(changes.set.files.length, 'changed file')}` : ''}`}
             onPointerDown={onPointerDown}
@@ -482,7 +485,7 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
                 onKey={onIslandKey}
               />
             ))}
-            {!pickedArea && <Route board={board} route={route} current={avatarArea} />}
+            {!pickedArea && <Route board={board} route={route} current={avatarArea} scale={activeScale} />}
             {avatarIsland && !pickedArea && <Avatar at={islandTop(board, avatarIsland, CARD.h + 18)} mood={moodOf(beat)} />}
           </svg>
         )}

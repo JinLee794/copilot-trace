@@ -8,7 +8,9 @@ The app opens on a clearly labelled fictional demo. To inspect real data, use **
 
 Directory lanes are drawn as stepped paper platform islands; island heights are decorative only. The earlier continuous-lane look is kept for comparison in `docs/screenshot-demo-before-platforms.png`.
 
-![The Final changes review board in the fictional demo, with a beat selected](docs/screenshot-review.png)
+![The Final changes review board in the fictional demo: changed areas, summary and recorded beats](docs/screenshot-review.png)
+
+With a beat selected, the board draws its numbered route and the panel lists its recorded steps: `docs/screenshot-review-beat.png`.
 
 The earlier Final changes view, a per-file replay, is kept for comparison in `docs/screenshot-review-before.png`.
 
