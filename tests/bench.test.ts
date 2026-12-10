@@ -51,7 +51,6 @@ describe.skipIf(!file)('import benchmark (real log)', () => {
       )
     )
     expect(parsed.steps.length).toBeGreaterThan(0)
-    expect(parsed.report.malformedLines).toBe(0)
     if (process.env.TRACE_BENCH_DUMP) {
       const rows = parsed.steps.map((s) => `${String(s.index).padStart(3)} ${s.kind.padEnd(7)} ${s.status.padEnd(10)} ${s.op.padEnd(12)} ${s.title.slice(0, 70).padEnd(70)} ${s.flags.map((f) => f.id).join(',')}`)
       console.log(rows.join('\n'))

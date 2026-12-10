@@ -1,0 +1,72 @@
+// The whole surface the renderer can reach. Nothing here takes a file-system path: the renderer only ever holds
+// opaque handles that the main process issued, so a compromised page cannot ask for arbitrary files.
+import type { ChangeSet, FileContent, FileDiff, RepoInfo } from './gitTypes'
+import type { ParsedSession, RawEvidence, RawRef, SessionSummary } from './types'
+
+export interface ApiError {
+  code: string
+  message: string
+}
+
+export type ApiResult<T> = { ok: true; value: T } | { ok: false; error: ApiError }
+
+export interface SessionList {
+  /** `~`-redacted location that was scanned. */
+  rootLabel: string
+  /** Sessions with an events.jsonl in that location. */
+  total: number
+  sessions: SessionSummary[]
+}
+
+export interface LoadedSession {
+  /** Opaque handle for evidence and Git lookups. Release it when the session is closed. */
+  handle: string
+  session: ParsedSession
+  /** True when a working directory is known, so a repository can be offered without asking. */
+  repoHint: boolean
+}
+
+export interface LoadProgress {
+  bytes: number
+  total: number
+  records: number
+}
+
+export interface TraceApi {
+  platform: string
+  listSessions(): Promise<ApiResult<SessionList>>
+  loadSession(id: string): Promise<ApiResult<LoadedSession>>
+  /** Opens the native file dialog. Resolves to null when the user cancels. */
+  pickEventsFile(): Promise<ApiResult<LoadedSession | null>>
+  releaseSession(handle: string): Promise<void>
+  getEvidence(handle: string, refs: RawRef[]): Promise<ApiResult<RawEvidence[]>>
+  onLoadProgress(listener: (progress: LoadProgress) => void): () => void
+
+  /** Repository containing the session's recorded working directory, if there is one. */
+  repoForSession(handle: string): Promise<ApiResult<RepoInfo | null>>
+  /** Opens the native folder dialog. Resolves to null when the user cancels. */
+  pickRepo(handle: string | null): Promise<ApiResult<RepoInfo | null>>
+  compare(repoToken: string, base: string, head: string): Promise<ApiResult<ChangeSet>>
+  fileDiff(compareId: string, path: string): Promise<ApiResult<FileDiff>>
+  fileContent(compareId: string, path: string, side: 'base' | 'head'): Promise<ApiResult<FileContent>>
+}
+
+declare global {
+  interface Window {
+    trace?: TraceApi
+  }
+}
+
+export const CHANNELS = {
+  listSessions: 'trace:sessions:list',
+  loadSession: 'trace:sessions:load',
+  pickEventsFile: 'trace:sessions:pick',
+  releaseSession: 'trace:sessions:release',
+  getEvidence: 'trace:sessions:evidence',
+  loadProgress: 'trace:sessions:progress',
+  repoForSession: 'trace:git:for-session',
+  pickRepo: 'trace:git:pick',
+  compare: 'trace:git:compare',
+  fileDiff: 'trace:git:diff',
+  fileContent: 'trace:git:content'
+} as const
