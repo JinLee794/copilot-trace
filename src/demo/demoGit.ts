@@ -25,13 +25,28 @@ export const DEMO_REPO: RepoInfo = {
   sessionPrefix: null
 }
 
-const sources = Object.values(DEMO_SOURCES)
+// Two fictional changes the demo log never names, so the review shows changes it cannot associate with the session
+// (and a deletion). In a real repository these could come from other commits on the branch or from edits made outside it.
+const UNRECORDED = [
+  {
+    path: 'docs/auth.md',
+    before: '# Authentication\n\nSessions last 30 minutes.\n',
+    after: '# Authentication\n\nSessions last 30 minutes and refresh while the app is in use.\n'
+  },
+  {
+    path: 'src/auth/legacyTimeout.ts',
+    before: '// Old idle timer, replaced by session refresh.\nexport const IDLE_LIMIT_MS = 30 * 60 * 1000\n',
+    after: ''
+  }
+]
+
+const sources = [...Object.values(DEMO_SOURCES), ...UNRECORDED]
 
 function changedFiles(): ChangedFile[] {
   return sources
     .map((file): ChangedFile => {
       const stats = diffStats(file.before, file.after)
-      return { path: file.path, status: file.before === '' ? 'A' : 'M', additions: stats.add, deletions: stats.del, binary: false }
+      return { path: file.path, status: file.before === '' ? 'A' : file.after === '' ? 'D' : 'M', additions: stats.add, deletions: stats.del, binary: false }
     })
     .sort((a, b) => a.path.localeCompare(b.path))
 }
@@ -80,6 +95,6 @@ export const demoGit: GitApi = {
     const file = compareId === COMPARE_ID ? find(path) : undefined
     if (!file) return fail('unknown-file', 'That file is not part of the demo change set.')
     const text = side === 'base' ? file.before : file.after
-    return { ok: true, value: { path, side, exists: side === 'head' || file.before !== '', binary: false, truncated: false, text } }
+    return { ok: true, value: { path, side, exists: side === 'head' ? file.after !== '' : file.before !== '', binary: false, truncated: false, text } }
   }
 }

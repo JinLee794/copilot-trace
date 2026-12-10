@@ -97,10 +97,15 @@ describe('fictional demo', () => {
     )
     expect(changes.files.some((f) => f.path === 'src/ui/SessionBanner.tsx')).toBe(false)
     expect(changes.totals.additions).toBeGreaterThan(30)
-    // Every file the final diff touches was also touched in the process, so the two views can be linked.
+    // Every demo source file was touched in the process, so the two views can be linked; two extra changes deliberately
+    // were not, so the review has changes it cannot associate with the session (one of them a deletion).
     const touched = new Set(session.files.map((f) => f.path))
-    for (const file of changes.files) expect(touched.has(file.path), file.path).toBe(true)
-    expect(Object.keys(DEMO_SOURCES)).toHaveLength(changes.files.length)
+    const untouched = changes.files.filter((f) => !touched.has(f.path)).map((f) => [f.path, f.status])
+    expect(untouched).toEqual([
+      ['docs/auth.md', 'M'],
+      ['src/auth/legacyTimeout.ts', 'D']
+    ])
+    expect(Object.keys(DEMO_SOURCES)).toHaveLength(changes.files.length - 2)
   })
 
   it('answers diff and content requests and rejects anything else', async () => {
