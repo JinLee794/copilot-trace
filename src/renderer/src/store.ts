@@ -2,11 +2,13 @@
 // mutable singleton (playhead.ts) so that playback does not cause a React render per animation frame.
 import { create } from 'zustand'
 import type { SessionList } from '@core/api'
+import type { CodebaseMap } from '@core/arch/types'
+import type { Lens, ReachDirection, TiltName } from '@core/arch/scene'
 import { defaultFilters, type FilterState } from '@core/filters'
 import type { ChangeSet, RepoInfo } from '@core/gitTypes'
 import type { ParsedSession } from '@core/types'
 
-export type Tab = 'process' | 'changes'
+export type Tab = 'process' | 'changes' | 'map'
 export type CameraMode = 'overview' | 'follow' | 'inspect'
 export type CenterView = 'scene' | 'list'
 export type LeftTab = 'files' | 'events'
@@ -28,6 +30,54 @@ export interface ChangesState {
 }
 
 export const emptyChanges = (): ChangesState => ({ status: 'idle', repo: null, base: '', head: '', set: null, error: null, file: null })
+
+/** What is selected on the architecture map. Indices point into the current CodebaseMap. */
+export type MapPick =
+  | { kind: 'node'; index: number }
+  | { kind: 'edge'; index: number }
+  | { kind: 'finding'; index: number }
+  | { kind: 'entry'; index: number }
+  | { kind: 'interface'; index: number }
+
+export type MapList = 'parts' | 'findings' | 'entries'
+
+export interface MapState {
+  /** `locating` finds the repository, `loading` reads and analyzes it. */
+  status: 'idle' | 'locating' | 'loading' | 'no-repo' | 'ready' | 'error'
+  repo: RepoInfo | null
+  /** A ref name from `repo.refs`, or WORKTREE_HEAD. */
+  source: string
+  /** The source the map on screen was read from; differs from `source` while another read is running or after one failed. */
+  shown: string
+  map: CodebaseMap | null
+  error: string | null
+  lens: Lens
+  tilt: TiltName
+  /** Tests and tooling, drawn in front of the interface. */
+  showQuality: boolean
+  pick: MapPick | null
+  /** A part whose connections are traced, and which way. */
+  reach: { node: number; direction: ReachDirection } | null
+  list: MapList
+  /** Filter for the lists on the left. */
+  query: string
+}
+
+export const emptyMap = (): MapState => ({
+  status: 'idle',
+  repo: null,
+  source: '',
+  shown: '',
+  map: null,
+  error: null,
+  lens: 'overview',
+  tilt: 'steep',
+  showQuality: false,
+  pick: null,
+  reach: null,
+  list: 'parts',
+  query: ''
+})
 
 export interface TraceState {
   session: ParsedSession | null
@@ -56,6 +106,7 @@ export interface TraceState {
   changes: ChangesState
   /** Path filter for the changed-files list in "Final changes". */
   changesQuery: string
+  archMap: MapState
   announce: string
 }
 
@@ -84,6 +135,7 @@ export const useTrace = create<TraceState>(() => ({
 
   changes: emptyChanges(),
   changesQuery: '',
+  archMap: emptyMap(),
   announce: ''
 }))
 

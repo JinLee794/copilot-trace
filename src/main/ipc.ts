@@ -1,9 +1,11 @@
 // IPC surface. Every handler checks who is asking, validates its arguments and answers with a plain ApiResult.
 // No handler accepts a file-system path from the renderer.
 import { dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import type { AnalyzeInput, CodebaseMap } from '../core/arch/types'
 import { CHANNELS, type ApiResult, type LoadedSession } from '../core/api'
 import type { RepoInfo } from '../core/gitTypes'
 import { redactHome } from '../core/paths'
+import { analyzeInWorker } from './analysis'
 import { defaultSessionRoot } from './discovery'
 import { GitError, GitService } from './git'
 import { friendlyError, type SessionService } from './sessions'
@@ -23,7 +25,12 @@ function failure(error: unknown): { ok: false; error: { code: string; message: s
   return { ok: false, error: { code: e.code, message: e.message } }
 }
 
-export function registerIpc(window: () => BrowserWindow | null, sessions: SessionService, git = new GitService()): void {
+export function registerIpc(
+  window: () => BrowserWindow | null,
+  sessions: SessionService,
+  git = new GitService(),
+  analyze: (input: AnalyzeInput) => Promise<CodebaseMap> = analyzeInWorker
+): void {
   const trusted = (event: IpcMainInvokeEvent): boolean => {
     const win = window()
     return win !== null && !win.isDestroyed() && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame
@@ -118,4 +125,19 @@ export function registerIpc(window: () => BrowserWindow | null, sessions: Sessio
   handle(CHANNELS.compare, (token, base, head) => git.compare(token as string, base as string, head as string))
   handle(CHANNELS.fileDiff, (id, path) => git.diff(id as string, path as string))
   handle(CHANNELS.fileContent, (id, path, side) => git.content(id as string, path as string, side as 'base' | 'head'))
+
+  // The same map requested twice at once is computed once.
+  const running = new Map<string, Promise<CodebaseMap>>()
+  handle(CHANNELS.analyzeCodebase, (token, source) => {
+    const key = `${String(token)}\0${String(source)}`
+    let job = running.get(key)
+    if (job === undefined) {
+      job = git
+        .snapshot(token as string, source as string)
+        .then(analyze)
+        .finally(() => running.delete(key))
+      running.set(key, job)
+    }
+    return job
+  })
 }

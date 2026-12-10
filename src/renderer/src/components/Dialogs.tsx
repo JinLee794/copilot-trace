@@ -166,22 +166,38 @@ const SHORTCUTS: Array<[string, string]> = [
   ['?', 'This sheet']
 ]
 
+const MAP_SHORTCUTS: Array<[string, string]> = [
+  ['← → ↑ ↓', 'Move between parts of the architecture map'],
+  ['Enter  Space', 'Select the focused part'],
+  ['Esc', 'Clear the selection'],
+  ['+  −  0', 'Zoom in, zoom out, fit the whole map'],
+  ['Drag  Scroll  Double-click', 'Pan, zoom and fit with the pointer']
+]
+
+function KeyList({ items }: { items: Array<[string, string]> }): ReactElement {
+  return (
+    <dl className="keys">
+      {items.map(([keys, what]) => (
+        <div key={keys}>
+          <dt>
+            {keys.split('  ').map((k) => (
+              <kbd key={k}>{k}</kbd>
+            ))}
+          </dt>
+          <dd>{what}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 function HelpDialog(): ReactElement {
   return (
     <ModalShell title="Shortcuts and definitions" wide>
       <h3 className="sec-title">Keyboard</h3>
-      <dl className="keys">
-        {SHORTCUTS.map(([keys, what]) => (
-          <div key={keys}>
-            <dt>
-              {keys.split('  ').map((k) => (
-                <kbd key={k}>{k}</kbd>
-              ))}
-            </dt>
-            <dd>{what}</dd>
-          </div>
-        ))}
-      </dl>
+      <KeyList items={SHORTCUTS} />
+      <h3 className="sec-title">Architecture tab</h3>
+      <KeyList items={MAP_SHORTCUTS} />
 
       <h3 className="sec-title">What you are looking at</h3>
       <dl className="defs">
@@ -199,6 +215,9 @@ function HelpDialog(): ReactElement {
         </div>
       </dl>
       <p className="note">Steps are spaced by order, not by clock time, and long gaps are shown as breaks. A quiet interval means nothing was recorded. It is not evidence of what Copilot was thinking.</p>
+      <p className="note">
+        On the Architecture tab, Derived means read from the repository&apos;s files by a fixed rule, such as an import that resolves to a file or a route declared in code. Heuristic is a reading of what those facts probably mean, such as which tier a folder belongs to or whether a file looks unused. Recorded is used there only for what the session log says the session did.
+      </p>
       <p className="note">Model reasoning is never read or shown. Everything in the log is displayed as plain text, and nothing in it is ever run.</p>
     </ModalShell>
   )

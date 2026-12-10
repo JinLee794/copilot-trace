@@ -1,5 +1,6 @@
 // The whole surface the renderer can reach. Nothing here takes a file-system path: the renderer only ever holds
 // opaque handles that the main process issued, so a compromised page cannot ask for arbitrary files.
+import type { CodebaseMap } from './arch/types'
 import type { ChangeSet, FileContent, FileDiff, RepoInfo } from './gitTypes'
 import type { ParsedSession, RawEvidence, RawRef, SessionSummary } from './types'
 
@@ -49,6 +50,11 @@ export interface TraceApi {
   compare(repoToken: string, base: string, head: string): Promise<ApiResult<ChangeSet>>
   fileDiff(compareId: string, path: string): Promise<ApiResult<FileDiff>>
   fileContent(compareId: string, path: string, side: 'base' | 'head'): Promise<ApiResult<FileContent>>
+  /**
+   * Reads the repository behind `repoToken` (read-only) and maps its structure. `source` is a ref name from
+   * `RepoInfo.refs`, or WORKTREE_HEAD for the working tree.
+   */
+  analyzeCodebase(repoToken: string, source: string): Promise<ApiResult<CodebaseMap>>
 }
 
 declare global {
@@ -68,5 +74,6 @@ export const CHANNELS = {
   pickRepo: 'trace:git:pick',
   compare: 'trace:git:compare',
   fileDiff: 'trace:git:diff',
-  fileContent: 'trace:git:content'
+  fileContent: 'trace:git:content',
+  analyzeCodebase: 'trace:arch:analyze'
 } as const

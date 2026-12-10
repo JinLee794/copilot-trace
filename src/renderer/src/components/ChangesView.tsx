@@ -38,7 +38,7 @@ const GROUPS = [
   { kind: 'tag', label: 'Tags' }
 ] as const
 
-function RefOptions({ refs, current }: { refs: RepoInfo['refs']; current: string }): ReactElement {
+export function RefOptions({ refs, current }: { refs: RepoInfo['refs']; current: string }): ReactElement {
   const known = refs.some((r) => r.name === current)
   return (
     <>

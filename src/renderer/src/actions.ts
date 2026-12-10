@@ -1,6 +1,6 @@
 // User-level operations that touch more than one piece of state: opening sessions, comparing a repository, jumping
 // between notable steps. Components call these; they never talk to the bridge directly.
-import type { LoadedSession } from '@core/api'
+import type { ApiResult, LoadedSession } from '@core/api'
 import { defaultFilters, type ChipId, type FilterState } from '@core/filters'
 import { WORKTREE_HEAD, type RepoInfo } from '@core/gitTypes'
 import { pathsMatchBySuffix } from '@core/paths'
@@ -8,12 +8,28 @@ import { findStep, isQuestion } from '@core/playback'
 import type { TraceStep } from '@core/types'
 import { gitFor, loadDemoSession, native } from './bridge'
 import { playhead, posOf, resetPlayhead, seekPos, seekStep } from './playhead'
-import { emptyChanges, getState, setState, type CameraMode } from './store'
+import { emptyChanges, emptyMap, getState, setState, type CameraMode } from './store'
+
+/** The repository lookup for the open session is made once and shared by "Final changes" and the architecture map. */
+let located: { handle: string | null; found: Promise<ApiResult<RepoInfo | null>> } | null = null
+
+export function locateRepository(): Promise<ApiResult<RepoInfo | null>> | null {
+  const { handle } = getState()
+  const git = gitFor(handle)
+  if (!git) return null
+  if (located === null || located.handle !== handle) located = { handle, found: git.repoForSession(handle ?? 'demo') }
+  return located.found
+}
+
+export function forgetRepositoryLookup(): void {
+  located = null
+}
 
 function applyLoaded(loaded: LoadedSession): void {
   const previous = getState().handle
   if (previous && previous !== loaded.handle) void native?.releaseSession(previous)
   resetPlayhead()
+  located = null
   setState({
     session: loaded.session,
     handle: loaded.session.source.kind === 'demo' ? null : loaded.handle,
@@ -23,6 +39,7 @@ function applyLoaded(loaded: LoadedSession): void {
     filters: defaultFilters(),
     changes: emptyChanges(),
     changesQuery: '',
+    archMap: emptyMap(),
     dialog: null,
     announce: `Opened ${loaded.session.source.label}`
   })
@@ -121,15 +138,20 @@ function initialRange(repo: RepoInfo): { base: string; head: string } {
 /** Opens the "Final changes" tab, locating the session's repository the first time. */
 export async function openChanges(): Promise<void> {
   setState({ tab: 'changes' })
+  await loadChanges()
+}
+
+/** Loads the comparison for the session's repository without switching tabs, so other views can use the changed files. */
+export async function loadChanges(): Promise<void> {
   const { changes, handle } = getState()
   if (changes.status !== 'idle') return
-  const git = gitFor(handle)
-  if (!git) {
+  const lookup = locateRepository()
+  if (!lookup) {
     setState({ changes: { ...emptyChanges(), status: 'no-repo' } })
     return
   }
   setState({ changes: { ...emptyChanges(), status: 'loading' } })
-  const found = await git.repoForSession(handle ?? 'demo')
+  const found = await lookup
   if (getState().handle !== handle) return
   if (!found.ok) setState({ changes: { ...emptyChanges(), status: 'error', error: found.error.message } })
   else if (!found.value) setState({ changes: { ...emptyChanges(), status: 'no-repo' } })
@@ -138,6 +160,7 @@ export async function openChanges(): Promise<void> {
 
 /** Opens "Final changes", locating the session's repository again after a failure or when none was found. */
 export function retryChanges(): Promise<void> {
+  located = null
   setState({ changes: emptyChanges() })
   return openChanges()
 }

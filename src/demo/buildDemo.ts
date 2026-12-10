@@ -14,6 +14,22 @@ const START = Date.UTC(2026, 0, 14, 14, 20, 0)
 type Data = Record<string, unknown>
 
 /** Source text of the fictional repository, before and after the session. Shared by the log and the change set. */
+// Two fictional changes the demo log never names, so the review shows changes it cannot associate with the session
+// (one of them a deletion). In a real repository these could come from other commits on the branch or edits made
+// outside the session. `src/auth/legacyTimeout.ts` and `docs/auth.md` exist only in this list.
+export const DEMO_UNRECORDED = [
+  {
+    path: 'docs/auth.md',
+    before: '# Authentication\n\nSessions last 30 minutes.\n',
+    after: '# Authentication\n\nSessions last 30 minutes and refresh while the app is in use.\n'
+  },
+  {
+    path: 'src/auth/legacyTimeout.ts',
+    before: '// Old idle timer, replaced by session refresh.\nexport const IDLE_LIMIT_MS = 30 * 60 * 1000\n',
+    after: ''
+  }
+]
+
 export const DEMO_SOURCES = {
   session: {
     path: 'src/auth/session.ts',

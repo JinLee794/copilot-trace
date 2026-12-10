@@ -21,7 +21,8 @@ const api: TraceApi = {
   pickRepo: (handle) => call(CHANNELS.pickRepo, handle),
   compare: (token, base, head) => call(CHANNELS.compare, token, base, head),
   fileDiff: (compareId, path) => call(CHANNELS.fileDiff, compareId, path),
-  fileContent: (compareId, path, side) => call(CHANNELS.fileContent, compareId, path, side)
+  fileContent: (compareId, path, side) => call(CHANNELS.fileContent, compareId, path, side),
+  analyzeCodebase: (token, source) => call(CHANNELS.analyzeCodebase, token, source)
 }
 
 contextBridge.exposeInMainWorld('trace', api)

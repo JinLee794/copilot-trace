@@ -1,5 +1,8 @@
 import { useEffect, type ReactElement } from 'react'
 import { native } from './bridge'
+import { MapLeft } from './arch/MapLeft'
+import { MapRight } from './arch/MapRight'
+import { MapStage } from './arch/MapStage'
 import { ChangesLeft, ChangesRight } from './components/ChangesView'
 import { Dialogs } from './components/Dialogs'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -52,36 +55,56 @@ export function App(): ReactElement {
       <TopBar />
       {tab === 'process' && <FilterBar />}
       <main className="workspace">
-        {tab === 'process' ? <LeftPanel derived={derived} /> : <ChangesLeft />}
-        <ErrorBoundary
-          fallback={(error, reset) => (
-            <section className="stage stage-failed" aria-label="Session scene">
-              <div className="empty-state" role="alert">
-                <h2>The scene stopped working</h2>
-                <p>{error.message}</p>
-                <div className="state-actions">
-                  <button type="button" className="button" onClick={reset}>
-                    Try again
-                  </button>
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() => {
-                      setState({ centerView: 'list' })
-                      reset()
-                    }}
-                  >
-                    Show the steps as a list
-                  </button>
+        {tab === 'process' ? <LeftPanel derived={derived} /> : tab === 'map' ? <MapLeft /> : <ChangesLeft />}
+        {tab === 'map' ? (
+          <ErrorBoundary
+            fallback={(error, reset) => (
+              <section className="stage map-stage" aria-label="Architecture map">
+                <div className="empty-state" role="alert">
+                  <h2>The architecture map stopped working</h2>
+                  <p>{error.message}</p>
+                  <div className="state-actions">
+                    <button type="button" className="button" onClick={reset}>
+                      Try again
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </section>
-          )}
-        >
-          <Stage derived={derived} />
-        </ErrorBoundary>
-        {tab === 'process' ? <Inspector /> : <ChangesRight derived={derived} />}
-        <Transport derived={derived} />
+              </section>
+            )}
+          >
+            <MapStage />
+          </ErrorBoundary>
+        ) : (
+          <ErrorBoundary
+            fallback={(error, reset) => (
+              <section className="stage stage-failed" aria-label="Session scene">
+                <div className="empty-state" role="alert">
+                  <h2>The scene stopped working</h2>
+                  <p>{error.message}</p>
+                  <div className="state-actions">
+                    <button type="button" className="button" onClick={reset}>
+                      Try again
+                    </button>
+                    <button
+                      type="button"
+                      className="button"
+                      onClick={() => {
+                        setState({ centerView: 'list' })
+                        reset()
+                      }}
+                    >
+                      Show the steps as a list
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
+          >
+            <Stage derived={derived} />
+          </ErrorBoundary>
+        )}
+        {tab === 'process' ? <Inspector /> : tab === 'map' ? <MapRight /> : <ChangesRight derived={derived} />}
+        {tab !== 'map' && <Transport derived={derived} />}
       </main>
       <StatusBar />
       <Dialogs />
