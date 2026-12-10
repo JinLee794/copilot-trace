@@ -1,6 +1,7 @@
 // Operations of the Architecture tab: finding the repository, analyzing it, and the lens, tilt and selection controls.
 // Components call these; they never talk to the bridge directly.
 import type { Lens, ReachDirection, TiltName } from '@core/arch/scene'
+import { findDistricts } from '@core/arch/districts'
 import { WORKTREE_HEAD, type RepoInfo } from '@core/gitTypes'
 import { forgetRepositoryLookup, loadChanges, locateRepository } from './actions'
 import { gitFor } from './bridge'
@@ -39,7 +40,8 @@ export async function analyzeMap(repo: RepoInfo, source: string): Promise<void> 
   const mine = ++seq
   const sameRepo = archMap.repo?.token === repo.token
   const keepId = archMap.pick?.kind === 'node' ? (archMap.map?.nodes[archMap.pick.index]?.id ?? null) : null
-  patch({ status: 'loading', repo, source, error: null, ...(sameRepo ? {} : { map: null, pick: null, reach: null }) })
+  const keepDistrict = archMap.pick?.kind === 'district' && archMap.map ? (findDistricts(archMap.map)[archMap.pick.index]?.id ?? null) : null
+  patch({ status: 'loading', repo, source, error: null, ...(sameRepo ? {} : { map: null, pick: null, reach: null, open: [] }) })
   const result = await git.analyzeCodebase(repo.token, source)
   if (mine !== seq || getState().handle !== handle) return
   if (!result.ok) {
@@ -48,7 +50,9 @@ export async function analyzeMap(repo: RepoInfo, source: string): Promise<void> 
   }
   const map = result.value
   const index = keepId === null ? -1 : map.nodes.findIndex((n) => n.id === keepId)
-  patch({ status: 'ready', map, shown: source, error: null, pick: index >= 0 ? { kind: 'node', index } : null, reach: null })
+  const district = keepDistrict === null ? -1 : findDistricts(map).findIndex((d) => d.id === keepDistrict)
+  const pick: MapPick | null = index >= 0 ? { kind: 'node', index } : district >= 0 ? { kind: 'district', index: district } : null
+  patch({ status: 'ready', map, shown: source, error: null, pick, reach: null })
   setState({ announce: `Architecture map ready: ${map.nodes.length} parts and ${map.edges.length} connections` })
 }
 
@@ -83,6 +87,18 @@ export const toggleQuality = (): void => patch({ showQuality: !getState().archMa
 export const pickMap = (pick: MapPick | null): void => patch({ pick })
 export const setMapList = (list: MapList): void => patch({ list })
 export const setMapQuery = (query: string): void => patch({ query })
+
+/** Turns the folding of parts into districts on or off; `null` goes back to deciding by how crowded the map is. */
+export const setGroup = (group: boolean | null): void => patch({ group, open: [] })
+
+/** Shows a district as its parts (`open`), or folds it back into one block. */
+export function setDistrictOpen(id: string, open: boolean): void {
+  const current = getState().archMap.open
+  if (open === current.includes(id)) return
+  patch({ open: open ? [...current, id] : current.filter((d) => d !== id) })
+}
+
+export const foldAllDistricts = (): void => patch({ open: [] })
 
 /** Traces what a part reaches (`down`), what reaches it (`up`), or both; `null` clears the trace. */
 export function setReach(node: number | null, direction: ReachDirection = 'down'): void {

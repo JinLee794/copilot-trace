@@ -85,6 +85,8 @@ export interface ArchNode {
 
   /** Component directory (repo-relative, `''` for the repository root). Infra: the file that declares it. External: unset. */
   dir?: string
+  /** Set on a district only: how many parts it stands for. See `districts.ts`. */
+  parts?: number
   infraKind?: InfraKind
   externalCategory?: ExternalCategory
 

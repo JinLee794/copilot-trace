@@ -1,9 +1,10 @@
 // The centre of the Architecture tab. It reads the `archMap` slice of the store and hands everything to `MapScene`, which
 // draws the map from props alone so that other views can embed it.
-import type { ReactElement } from 'react'
+import { useMemo, type ReactElement } from 'react'
+import { crowded, findDistricts } from '@core/arch/districts'
 import { WORKTREE_HEAD } from '@core/gitTypes'
 import { native } from '../bridge'
-import { chooseMapRepository, pickMap, retryMap, setLens, setReach, setTilt, toggleQuality } from '../mapActions'
+import { chooseMapRepository, pickMap, retryMap, setDistrictOpen, setGroup, setLens, setReach, setTilt, toggleQuality } from '../mapActions'
 import { useTrace } from '../store'
 import { LensNote, MapScene, MapToolbar } from './MapScene'
 import { useOverlay } from './model'
@@ -84,9 +85,29 @@ export function MapStage(): ReactElement {
   const trace = useTrace((s) => s.archMap.reach)
   const error = useTrace((s) => s.archMap.error)
   const shown = useTrace((s) => s.archMap.shown)
+  const group = useTrace((s) => s.archMap.group)
+  const open = useTrace((s) => s.archMap.open)
   const overlay = useOverlay()
   const ready = map !== null && (status === 'ready' || status === 'loading' || status === 'error')
   const notice = status === 'error' ? `${error ?? 'The repository could not be read again.'} The map below is still ${shown === WORKTREE_HEAD ? 'the working tree' : shown !== '' ? shown : 'the last one that was read'}.` : null
+
+  // Folders fold by themselves when the picture is crowded, and the person can switch that either way.
+  const districts = useMemo(() => (map ? findDistricts(map) : []), [map])
+  const folding = map !== null && districts.length > 0 && (group ?? crowded(map, districts))
+  const openSet = useMemo(() => new Set(open), [open])
+  const fold = useMemo(() => (folding ? { open: openSet, onOpen: setDistrictOpen } : null), [folding, openSet])
+  const grouping = useMemo(
+    () =>
+      districts.length === 0
+        ? null
+        : {
+            on: folding,
+            open: folding ? districts.filter((d) => openSet.has(d.id)).map((d) => ({ id: d.id, name: d.name })) : [],
+            onToggle: () => setGroup(!folding),
+            onFold: (id: string) => setDistrictOpen(id, false)
+          },
+    [districts, folding, openSet]
+  )
 
   return (
     <section className="stage map-stage" aria-label="Architecture map">
@@ -99,12 +120,25 @@ export function MapStage(): ReactElement {
           showQuality={quality}
           pick={pick}
           reach={trace}
+          fold={fold}
           onPick={pickMap}
           busy={status === 'loading'}
           notice={notice}
           toolbar={(camera) => (
             <>
-              <MapToolbar map={map} lens={lens} tilt={tilt} showQuality={quality} reach={trace} camera={camera} onLens={setLens} onTilt={setTilt} onToggleQuality={toggleQuality} onClearReach={() => setReach(null)} />
+              <MapToolbar
+                map={map}
+                lens={lens}
+                tilt={tilt}
+                showQuality={quality}
+                reach={trace}
+                camera={camera}
+                grouping={grouping}
+                onLens={setLens}
+                onTilt={setTilt}
+                onToggleQuality={toggleQuality}
+                onClearReach={() => setReach(null)}
+              />
               <LensNote lens={lens} overlay={overlay} />
             </>
           )}

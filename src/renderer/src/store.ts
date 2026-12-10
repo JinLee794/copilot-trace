@@ -38,6 +38,8 @@ export type MapPick =
   | { kind: 'finding'; index: number }
   | { kind: 'entry'; index: number }
   | { kind: 'interface'; index: number }
+  /** A district: `index` points into `findDistricts(map)`. Only picked when parts are folded into districts. */
+  | { kind: 'district'; index: number }
 
 export type MapList = 'parts' | 'findings' | 'entries'
 
@@ -61,6 +63,10 @@ export interface MapState {
   list: MapList
   /** Filter for the lists on the left. */
   query: string
+  /** Parts folded into one block per folder. `null` lets the map decide: it folds when the picture is crowded. */
+  group: boolean | null
+  /** Districts shown as their parts (`District.id`); the others are folded. */
+  open: string[]
 }
 
 export const emptyMap = (): MapState => ({
@@ -76,7 +82,9 @@ export const emptyMap = (): MapState => ({
   pick: null,
   reach: null,
   list: 'parts',
-  query: ''
+  query: '',
+  group: null,
+  open: []
 })
 
 export interface TraceState {
