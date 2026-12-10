@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject, type UIEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject, type UIEvent } from 'react'
 
 export interface Virtual {
-  ref: RefObject<HTMLDivElement | null>
+  /** A callback ref: the scroller is measured whenever it mounts, even if it appears after the first render. */
+  ref: (element: HTMLDivElement | null) => void
   onScroll: (event: UIEvent<HTMLDivElement>) => void
   /** First and one-past-last row to mount. */
   start: number
@@ -16,21 +17,29 @@ export interface Virtual {
  * as a 30-step one. The scroller is a plain div; rows are positioned by the caller at `index * rowHeight`.
  */
 export function useVirtual(count: number, rowHeight: number, overscan = 8): Virtual {
-  const ref = useRef<HTMLDivElement | null>(null)
+  const element = useRef<HTMLDivElement | null>(null)
+  const observer = useRef<ResizeObserver | null>(null)
   const [view, setView] = useState({ top: 0, height: 480 })
   const pending = useRef(0)
 
-  useLayoutEffect(() => {
-    const el = ref.current
+  const ref = useCallback((el: HTMLDivElement | null): void => {
+    observer.current?.disconnect()
+    observer.current = null
+    element.current = el
     if (!el) return
     const measure = (): void => setView((v) => (v.height === el.clientHeight && v.top === el.scrollTop ? v : { top: el.scrollTop, height: el.clientHeight }))
     measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(el)
-    return () => observer.disconnect()
+    observer.current = new ResizeObserver(measure)
+    observer.current.observe(el)
   }, [])
 
-  useEffect(() => () => cancelAnimationFrame(pending.current), [])
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(pending.current)
+      observer.current?.disconnect()
+    },
+    []
+  )
 
   const onScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const el = event.currentTarget
@@ -40,7 +49,7 @@ export function useVirtual(count: number, rowHeight: number, overscan = 8): Virt
 
   const reveal = useCallback(
     (index: number) => {
-      const el = ref.current
+      const el = element.current
       if (!el) return
       const top = index * rowHeight
       if (top < el.scrollTop) el.scrollTop = top
