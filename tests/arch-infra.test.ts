@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { detectInfra } from '@core/arch/infra'
 import type { InfraAsset } from '@core/arch/infra'
 import { parseYaml, parseYamlWithLines } from '@core/arch/lightYaml'
+import { fake } from './helpers'
 
 /** Parsed maps have a null prototype; compare them as plain JSON. */
 const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v))
@@ -115,6 +116,7 @@ describe('detectInfra: containers', () => {
   })
 
   it('links Compose services, resolves build contexts and reports missing ones', () => {
+    const token = fake('fake', 'tok')
     const r = detect({
       'docker-compose.yml': [
         'services:',
@@ -130,7 +132,7 @@ describe('detectInfra: containers', () => {
         '      - ./api/src:/app/src',
         '      - data:/var/data',
         '    environment:',
-        '      TOKEN: hunter2',
+        `      TOKEN: ${token}`,
         '      MODE: dev',
         '    command: npm start',
         '  db:',
@@ -152,7 +154,7 @@ describe('detectInfra: containers', () => {
     expect(api.images).toEqual([])
     expect(asset(r, 'compose:docker-compose.yml#db').images).toEqual(['postgres:16'])
     expect(r.findings).toEqual([{ message: expect.stringContaining('"./missing"'), path: 'docker-compose.yml', line: 20 }])
-    expect(JSON.stringify(r)).not.toContain('hunter2')
+    expect(JSON.stringify(r)).not.toContain(token)
 
     // COPY sources resolve against the context the compose file declared
     const df = asset(r, 'docker:api/Dockerfile.dev')
@@ -161,6 +163,7 @@ describe('detectInfra: containers', () => {
   })
 
   it('reads Kubernetes workloads, wires Service and Ingress to them and flags dangling ones', () => {
+    const password = fake('fake', 'pw7')
     const r = detect({
       'deploy/api.yaml': [
         'apiVersion: apps/v1',
@@ -215,7 +218,7 @@ describe('detectInfra: containers', () => {
         '            backend:',
         '              service: {name: ghost, port: {number: 80}}'
       ].join('\n'),
-      'deploy/secret.yaml': 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\nstringData:\n  password: hunter2\n',
+      'deploy/secret.yaml': `apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\nstringData:\n  password: ${password}\n`,
       'package.json': '{"name":"x","version":"1.0.0"}'
     })
     const dep = asset(r, 'k8s:deploy/api.yaml#Deployment/api')
@@ -233,7 +236,7 @@ describe('detectInfra: containers', () => {
 
     const cfg = asset(r, 'k8s:deploy/secret.yaml#config')
     expect(cfg.name).toBe('config & storage')
-    expect(JSON.stringify(r)).not.toContain('hunter2')
+    expect(JSON.stringify(r)).not.toContain(password)
   })
 
   it('reads a Helm chart without parsing templates', () => {

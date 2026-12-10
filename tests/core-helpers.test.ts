@@ -5,6 +5,7 @@ import { GapTracker, looksLikeCorrection, looksLikeValidation, MIN_QUIET_MS } fr
 import { displayPath, extLabel, extname, pathsMatchBySuffix, redactHome } from '@core/paths'
 import { clip, hasReasoningFields, looksBinary, plainTitle, redactText, sanitizeRecord, WITHHELD } from '@core/sanitize'
 import { formatBytes, formatDuration, formatOffset } from '@core/format'
+import { fake } from './helpers'
 
 describe('classifyTool', () => {
   const run = (name: string, args: unknown, extra: object = {}) => classifyTool({ name, args, ...extra })
@@ -50,7 +51,7 @@ describe('classifyTool', () => {
 
   it('shortens search and fetch titles', () => {
     expect(run('grep', { pattern: 'TODO|FIXME', glob: '*.ts' })).toMatchObject({ kind: 'search', title: 'Search “TODO|FIXME”', detail: 'glob *.ts' })
-    expect(run('web_fetch', { url: 'https://user:pw@example.test/docs/page?x=1#h' }).title).toBe('Fetch example.test/docs/page')
+    expect(run('web_fetch', { url: `https://${fake('fake', ':', 'pw')}@example.test/docs/page?x=1#h` }).title).toBe('Fetch example.test/docs/page')
     expect(run('glob', { pattern: '**/*.tsx' }).title).toBe('Find files **/*.tsx')
   })
 
@@ -154,10 +155,15 @@ describe('sanitising', () => {
 
   it('masks common credential shapes and counts them', () => {
     const stats = { reasoning: 0, secrets: 0, truncated: 0, binary: 0 }
-    const text = [`ghp_${'a'.repeat(36)}`, `github_pat_${'B'.repeat(40)}`, `sk-${'c'.repeat(32)}`, 'AKIAABCDEFGHIJKLMNOP', 'password=correcthorsebattery', `Bearer ${'d'.repeat(24)}`, 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcdefghijkl'].join(' ')
+    const part = (o: object): string => Buffer.from(JSON.stringify(o)).toString('base64url')
+    const jwt = [part({ alg: 'none', fake: true }), part({ sub: 'fake-user' }), 'fake-signature'].join('.')
+    const keyId = fake('AKIA', 'FAKE', 'FAKE', 'FAKE', 'FAKE')
+    const password = fake('pass', 'word=', 'fake-not-a-secret')
+    const text = [`ghp_${'a'.repeat(36)}`, `github_pat_${'B'.repeat(40)}`, `sk-${'c'.repeat(32)}`, keyId, password, `Bearer ${'d'.repeat(24)}`, jwt].join(' ')
+    expect(jwt.startsWith('eyJ')).toBe(true)
     const out = redactText(text, stats)
     expect(out.match(/\[secret/g)?.length).toBe(7)
-    expect(out).not.toMatch(/ghp_|github_pat_|sk-c|AKIA|correcthorse|dddd|eyJhbGci/)
+    expect(out).not.toMatch(/ghp_|github_pat_|sk-c|AKIA|not-a-secret|dddd|eyJ|fake-signature/)
     expect(stats.secrets).toBe(7)
   })
 
@@ -167,8 +173,8 @@ describe('sanitising', () => {
   })
 
   it('masks a password carried in a URL and keeps the rest of the address', () => {
-    expect(redactText('postgres://admin:pw0rd-xyz@db.internal:5432/app')).toBe('postgres://[secret]@db.internal:5432/app')
-    expect(redactText('see https://user:p4ss@api.example.com/x')).toBe('see https://[secret]@api.example.com/x')
+    expect(redactText(`postgres://${fake('fake-admin', ':', 'fake-pass-1')}@db.internal:5432/app`)).toBe('postgres://[secret]@db.internal:5432/app')
+    expect(redactText(`see https://${fake('fake', ':', 'pass')}@api.example.com/x`)).toBe('see https://[secret]@api.example.com/x')
     const plain = 'visit https://example.com:8443/path and mailto:me@example.com or git@github.com:a/b.git'
     expect(redactText(plain)).toBe(plain)
   })

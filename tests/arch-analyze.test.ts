@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeCodebase } from '../src/core/arch/analyze'
 import type { CodebaseMap, Finding, FindingKind } from '../src/core/arch/types'
+import { fake } from './helpers'
 
 function analyze(files: Record<string, string>): CodebaseMap {
   return analyzeCodebase({
@@ -231,12 +232,13 @@ describe('byte-order marks', () => {
 
 describe('what is kept out of the map', () => {
   it('redacts secrets that appear on an evidence line', () => {
+    const value = fake('fake-', 'not-a-', 'secret-', 'value')
     const map = analyze({
-      'src/ui/Page.tsx': "import { Chart } from './Chart' // password: hunter2hunter2hunter2\nexport const Page = Chart\n",
+      'src/ui/Page.tsx': `import { Chart } from './Chart' // password: ${value}\nexport const Page = Chart\n`,
       'src/ui/other.ts': 'export const other = 1\n'
     })
     const text = JSON.stringify(map)
-    expect(text).not.toContain('hunter2hunter2hunter2')
+    expect(text).not.toContain(value)
     expect(kinds(map, 'unresolved')[0]?.evidence[0]?.text).toContain('[secret]')
   })
 

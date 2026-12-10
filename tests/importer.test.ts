@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { answerText, importBytes, SessionImporter } from '@core/importer'
-import { byTitle, flagIds, importLog, LogBuilder, stable, T0 } from './helpers'
+import { byTitle, fake, flagIds, importLog, LogBuilder, stable, T0 } from './helpers'
 
 const CWD = '/workspace/acme-portal'
 const schema = {
@@ -274,14 +274,15 @@ describe('what is never shown', () => {
   it('masks tokens, passwords and home directories in anything it does show', () => {
     const token = `ghp_${'A1b2'.repeat(9)}`
     const key = `sk-${'q'.repeat(30)}`
+    const password = fake('fake-', 'not-', 'secret')
     const s = importLog(
       new LogBuilder()
         .start()
-        .user(`Use ${token} and ${key} then open /Users/grace-hopper/private-project/file.txt with password=hunter2hunter2`)
+        .user(`Use ${token} and ${key} then open /Users/grace-hopper/private-project/file.txt with password=${password}`)
         .tool('x', 'bash', { command: `curl -H "Authorization: Bearer ${'z'.repeat(40)}" https://example.test` }, { text: `saved to C:\\Users\\Someone\\file.txt token=${'t'.repeat(20)}` })
     )
     const json = JSON.stringify(s)
-    for (const secret of [token, key, 'grace-hopper', 'hunter2hunter2', 'Someone', 'z'.repeat(40), 't'.repeat(20)]) expect(json).not.toContain(secret)
+    for (const secret of [token, key, 'grace-hopper', password, 'Someone', 'z'.repeat(40), 't'.repeat(20)]) expect(json).not.toContain(secret)
     expect(json).toContain('[secret')
     expect(json).toContain('~')
   })

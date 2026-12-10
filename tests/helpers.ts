@@ -97,6 +97,15 @@ export class LogBuilder {
   }
 }
 
+/**
+ * Joins the parts of an invented, credential-shaped test value at run time. Secret scanners read source text, so a
+ * redaction test must not carry a literal that looks like a real key, token or password. Each value built with this
+ * says "fake" and is not a secret; the code under test still sees the whole shape.
+ */
+export function fake(...parts: string[]): string {
+  return parts.join('')
+}
+
 export function importLog(log: LogBuilder | string, options?: ImportOptions): ParsedSession {
   return importText(typeof log === 'string' ? log : log.toString(), options)
 }
