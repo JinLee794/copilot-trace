@@ -12,7 +12,7 @@ Directory lanes are drawn as stepped paper platform islands; island heights are 
 
 With a beat selected, the board draws its numbered route and the panel lists its recorded steps: `docs/screenshot-review-beat.png`.
 
-The earlier Final changes view, a per-file replay, is kept for comparison in `docs/screenshot-review-before.png`.
+The earlier Final changes view, a per-file replay, is kept for comparison in `docs/screenshot-review-before.png`. The same board before its paper material (grain, fluted cardboard edges, die-cut cutouts) is in `docs/screenshot-review-before-paper.png`.
 
 ## What works
 

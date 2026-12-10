@@ -58,6 +58,39 @@ function fileLabel(file: AreaFile): string {
   return `${file.path}: ${what}${rec}${file.failures > 0 ? `, ${plural(file.failures, 'failure')}` : ''}`
 }
 
+/** Deterministic 0..1 from a path, so each cutout's small hand-cut wobble is the same on every render. */
+function wobble(key: string, salt = 0): number {
+  let h = 2166136261 ^ salt
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619)
+  return ((h >>> 0) % 1000) / 1000
+}
+
+/**
+ * Shared paper materials, defined once per board: a small grain tile for the card tops and a fluted tile for the
+ * corrugated cardboard edges. Plain shapes in patterns, no filters, so the cost does not grow with the number of islands.
+ */
+function PaperDefs(): ReactElement {
+  const grain: [number, number, number, number][] = []
+  for (let i = 0; i < 46; i++) {
+    const k = `g${i}`
+    grain.push([wobble(k, 1) * 28, wobble(k, 2) * 28, 0.35 + wobble(k, 3) * 0.7, wobble(k, 4)])
+  }
+  return (
+    <defs>
+      <pattern id="rv-grain" width={28} height={28} patternUnits="userSpaceOnUse">
+        {grain.map(([x, y, r, t], i) => (
+          <circle key={i} cx={x} cy={y} r={r} fill={t > 0.5 ? '#fffdf7' : '#5a4a30'} opacity={t > 0.5 ? 0.7 : 0.16} />
+        ))}
+        <path d="M 2 9 l 9 -1.5 M 15 21 l 8 1 M 19 4 l 6 2" stroke="#5a4a30" strokeWidth={0.5} opacity={0.14} />
+      </pattern>
+      <pattern id="rv-flute" width={4} height={10} patternUnits="userSpaceOnUse">
+        <rect x={0} y={0} width={1.3} height={10} fill="#3a2c18" opacity={0.13} />
+        <rect x={2} y={0} width={1} height={10} fill="#fffdf7" opacity={0.28} />
+      </pattern>
+    </defs>
+  )
+}
+
 /** One upright cutout. The silhouette, not only the colour, says what happened to the file. */
 function Card({ file, at, selected, onOpen }: { file: AreaFile; at: Pt; selected: boolean; onOpen: () => void }): ReactElement {
   const { w, h } = CARD
@@ -88,6 +121,8 @@ function Card({ file, at, selected, onOpen }: { file: AreaFile; at: Pt; selected
     mark = kind === 'added' ? '+' : kind === 'deleted' ? '−' : kind === 'touched-edit' ? '✎' : '·'
   }
   const named = file.reads + file.edits > 0
+  // A cutout is never glued on perfectly straight: a small fixed tilt about its foot, seeded by the path.
+  const tilt = `rotate(${((wobble(file.path) - 0.5) * 5).toFixed(2)} ${x + w / 2} ${at.y})`
   return (
     <g
       className="rc"
@@ -102,12 +137,20 @@ function Card({ file, at, selected, onOpen }: { file: AreaFile; at: Pt; selected
     >
       <title>{fileLabel(file)}</title>
       <ellipse className="rc-shadow" cx={x + w / 2 + 2} cy={at.y + 1} rx={w / 2 + 2} ry={2.4} />
-      {body}
-      <text className="rc-mark" x={x + w / 2} y={y + h / 2 + 4} textAnchor="middle">
-        {mark}
-      </text>
-      {named && <circle className="rc-named" cx={x + 3.5} cy={y + h - 3.5} r={2} />}
-      {file.failures > 0 && <circle className="rc-fail" cx={x + w - 3} cy={y + 3} r={2.6} />}
+      <g transform={tilt}>
+        <g className="rc-drop" transform="translate(1.8 1.6)">
+          {body}
+        </g>
+        <g className="rc-die">{body}</g>
+        {body}
+      </g>
+      <g transform={tilt}>
+        <text className="rc-mark" x={x + w / 2} y={y + h / 2 + 4} textAnchor="middle">
+          {mark}
+        </text>
+        {named && <circle className="rc-named" cx={x + 3.5} cy={y + h - 3.5} r={2} />}
+        {file.failures > 0 && <circle className="rc-fail" cx={x + w - 3} cy={y + 3} r={2.6} />}
+      </g>
     </g>
   )
 }
@@ -139,7 +182,25 @@ function IslandShape({
   const front = [P(x, 0, z), P(x + w, 0, z), P(x + w, H, z), P(x, H, z)]
   const side = [P(x + w, 0, z), P(x + w, 0, z + d), P(x + w, H, z + d), P(x + w, H, z)]
   // A second, slightly larger sheet under each island: the layered cardstock edge of the paper platforms.
-  const under = [P(x - 3, -5, z - 3), P(x + w + 3, -5, z - 3), P(x + w + 3, -5, z + d + 3), P(x - 3, -5, z + d + 3)]
+  // Its corners are cut by hand: each one is a little off, by a fixed amount seeded by the island's key.
+  const j = (n: number): number => (wobble(island.key, n) - 0.5) * 3
+  const under = [P(x - 3 + j(1), -5, z - 3 + j(2)), P(x + w + 3 + j(3), -5, z - 3 + j(4)), P(x + w + 3 + j(5), -5, z + d + 3 + j(6)), P(x - 3 + j(7), -5, z + d + 3 + j(8))]
+  const drop = under.map((p) => ({ x: p.x + 4, y: p.y + 3 }))
+  // The paper liner laminated over the fluted core, one thin line just under the top edge.
+  const liner = [P(x, H - 2.2, z), P(x + w, H - 2.2, z), P(x + w, H - 2.2, z + d)]
+  const paper = (
+    <>
+      <polygon className="ri-drop" points={pts(drop)} />
+      <polygon className="ri-under" points={pts(under)} />
+      <polygon className="face face-front" points={pts(front)} />
+      <polygon className="ri-flute" points={pts(front)} />
+      <polygon className="face face-side" points={pts(side)} />
+      <polygon className="ri-flute" points={pts(side)} />
+      <polyline className="ri-liner" points={pts(liner)} />
+      <polygon className="face face-top" points={pts(top)} />
+      <polygon className="ri-grain" points={pts(top)} />
+    </>
+  )
   const area = island.area
   // The name stands on the table in front of the island, like a place card, so it never fights the cards or the faces.
   const labelAt = P(x - 2, -5, z - 3)
@@ -148,10 +209,7 @@ function IslandShape({
   if (!area) {
     return (
       <g className="ri ri-context" data-tier={tier} aria-hidden="true">
-        <polygon className="ri-under" points={pts(under)} />
-        <polygon className="face face-front" points={pts(front)} />
-        <polygon className="face face-side" points={pts(side)} />
-        <polygon className="face face-top" points={pts(top)} />
+        {paper}
         <text className="ri-name ri-name-muted" x={labelAt.x} y={labelAt.y}>
           {fitLabel(island.label, labelPx)}
         </text>
@@ -180,10 +238,7 @@ function IslandShape({
       }}
       onKeyDown={(e) => onKey(e, index)}
     >
-      <polygon className="ri-under" points={pts(under)} />
-      <polygon className="face face-front" points={pts(front)} />
-      <polygon className="face face-side" points={pts(side)} />
-      <polygon className="face face-top" points={pts(top)} />
+      {paper}
       <text className="ri-name" x={labelAt.x} y={labelAt.y}>
         {fitLabel(area.label, Math.max(56, labelPx))}
         <tspan className="ri-count" dx={5}>
@@ -467,6 +522,7 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
             }}
             onDoubleClick={refit}
           >
+            <PaperDefs />
             {board.islands.map((island, n) => (
               <IslandShape
                 key={island.key}

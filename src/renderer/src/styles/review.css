@@ -119,8 +119,35 @@
   stroke-linejoin: round;
 }
 
-.ri:not(.ri-context) .ri-under {
-  filter: drop-shadow(0 4px 3px rgba(60, 45, 25, 0.16));
+/* Paper material: a hard offset shadow sheet, fluted cardboard edges with a laminated liner, and grain on the tops.
+   All of it is drawn with shared patterns and plain shapes, no filters. Text never sits on a textured face. */
+.ri-drop {
+  fill: rgba(60, 45, 25, 0.13);
+}
+
+.ri-context .ri-drop {
+  fill: rgba(60, 45, 25, 0.06);
+}
+
+.ri-flute {
+  fill: url(#rv-flute);
+  pointer-events: none;
+}
+
+.ri-grain {
+  fill: url(#rv-grain);
+  pointer-events: none;
+}
+
+.ri-liner {
+  fill: none;
+  stroke: rgba(255, 253, 247, 0.75);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.ri-under {
+  stroke-dasharray: 7 1.5 11 2;
 }
 
 .ri-context {
@@ -185,6 +212,9 @@
 
 .ri-more {
   fill: var(--st-muted);
+  stroke: rgba(255, 253, 247, 0.9);
+  stroke-width: 2.5px;
+  paint-order: stroke;
   font-size: calc(8.5px * var(--ts, 1));
   font-weight: 600;
 }
@@ -221,6 +251,23 @@
   opacity: 0.9;
 }
 
+/* The white die-cut margin around every cutout, and the hard paper shadow it throws on the island. */
+.rc-die > * {
+  fill: #fffdf7;
+  stroke: #fffdf7;
+  stroke-width: 6;
+  stroke-linejoin: round;
+  opacity: 1;
+}
+
+.rc-drop > * {
+  fill: rgba(60, 45, 25, 0.2);
+  stroke: rgba(60, 45, 25, 0.2);
+  stroke-width: 6;
+  stroke-linejoin: round;
+  opacity: 1;
+}
+
 .rc-mark {
   fill: var(--charcoal);
   font: 700 10px var(--mono);
@@ -243,7 +290,7 @@
   --cs: #c4584a;
 }
 
-.rc[data-kind='deleted'] .rc-face {
+.rc[data-kind='deleted'] > g > .rc-face {
   stroke-dasharray: 3 2;
 }
 
@@ -272,8 +319,8 @@
   stroke-width: 1;
 }
 
-.rc[role='button']:hover .rc-face,
-.rc[data-selected] .rc-face {
+.rc[role='button']:hover > g > .rc-face,
+.rc[data-selected] > g > .rc-face {
   stroke: var(--indigo-ink);
   stroke-width: 2;
 }
