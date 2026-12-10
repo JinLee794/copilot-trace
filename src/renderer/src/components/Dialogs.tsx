@@ -166,6 +166,15 @@ const SHORTCUTS: Array<[string, string]> = [
   ['?', 'This sheet']
 ]
 
+const REVIEW_SHORTCUTS: Array<[string, string]> = [
+  ['← → ↑ ↓', 'Move between areas on the review board'],
+  ['Enter  Space', 'Select the focused area'],
+  ['Esc', 'Let go of the selected area or beat'],
+  ['+  −  0', 'Zoom in, zoom out, fit the whole board']
+]
+
+const DIALOGUE_SHORTCUTS: Array<[string, string]> = [['Enter  Space', 'On a focused dialogue box, show the whole line at once (a click does the same)']]
+
 const MAP_SHORTCUTS: Array<[string, string]> = [
   ['← → ↑ ↓', 'Move between parts of the architecture map'],
   ['Enter  Space', 'Select the focused part'],
@@ -196,6 +205,10 @@ function HelpDialog(): ReactElement {
     <ModalShell title="Shortcuts and definitions" wide>
       <h3 className="sec-title">Keyboard</h3>
       <KeyList items={SHORTCUTS} />
+      <h3 className="sec-title">Dialogue</h3>
+      <KeyList items={DIALOGUE_SHORTCUTS} />
+      <h3 className="sec-title">Review board</h3>
+      <KeyList items={REVIEW_SHORTCUTS} />
       <h3 className="sec-title">Architecture tab</h3>
       <KeyList items={MAP_SHORTCUTS} />
 

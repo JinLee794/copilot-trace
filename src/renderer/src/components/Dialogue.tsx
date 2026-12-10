@@ -43,6 +43,12 @@ function useTypewriter(line: DialogueLine, total: number, reduce: boolean): { co
     let shown = 0
     let last = performance.now()
     const id = window.setInterval(() => {
+      // Skipped (or shown whole elsewhere): stop here, so the next tick cannot take the line back to partial text.
+      if (seen.has(line)) {
+        window.clearInterval(id)
+        setCount(total)
+        return
+      }
       const now = performance.now()
       shown = Math.min(total, shown + ((now - last) / 1000) * TYPE_RATE * Math.max(1, rate.current))
       last = now

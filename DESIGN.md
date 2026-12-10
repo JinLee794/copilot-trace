@@ -12,16 +12,17 @@ The shell is dark ink-navy, framing a warm ivory paper stage. The palette is def
 
 ## Information architecture
 
-- **Process:** session controls and search above the filter bar; file/event navigation on the left; diorama or flat list at center; selected-step evidence inspector on the right; synchronized playback timeline below.
-- **Final changes:** read-only repository base/head and working-tree comparisons, with explicit markers only where recorded steps name files. The centre opens on the review board (Board/Replay switch); the right panel is a review summary that becomes area or beat detail, and the diff of a changed file is one step deeper with Back to review.
+- **Process:** session controls and search above the filter bar; file/event navigation on the left; diorama or flat list at center, with the story dialogue at the stage's lower left; selected-step evidence inspector on the right; synchronized playback timeline below.
+- **Final changes:** read-only repository base/head and working-tree comparisons, with explicit markers only where recorded steps name files. The centre opens on the review board (Board/Replay switch), with the kickoff request as its opening line and the beat strip along its bottom; the right panel is a review summary that becomes area or beat detail, and the diff of a changed file is one step deeper with Back to review.
+- **Architecture:** the same three-column shell. Left: the source to read, a count of what was read, and Parts, Findings and Entries lists that the top-bar search filters. Center: the architecture map on the ivory stage, with lens, tilt, test and zoom controls above it. Right: an overview (findings, seams between parts, what each tier means) that becomes an inspector for the selected part, connection, finding, entry point or seam, with the lines of code that back each claim. The playback transport and the three.js stage are not mounted on this tab.
+- **Display settings:** camera mode, scene/list center view, motion preference, pause at dialogue and render statistics.
+- **Help sheet (`?`):** keyboard shortcuts for Process, the dialogue, the review board and Architecture, and the Recorded/Derived/Heuristic definitions.
 
 ## The review board
 
 The board answers "what changed, and how did the session get there" before any diff is read. It reuses the architecture map's analysis and island placement for the compared head, drawn as flat cardstock islands of uniform height in the same tier colours, so the Architecture tab and the board read as one world. Parts nothing touched stay muted; place-card labels sit below each island. Changed files stand as upright cutouts whose silhouette carries the change kind (folded corner modified, plain added with +, dashed deleted, tabbed renamed) so colour is never the only cue. The session is grouped into chronological beats (`src/core/review.ts`), shown as a chip strip by request and, for the selected chapter, as a dashed numbered route between islands with the flat avatar on the current beat. The route encodes order only, never cause or dependency. The summary keeps Git facts and session associations apart, states when no check was recorded after the last edit, and never shows a score, risk or intent. Board layout is pure (`src/core/reviewBoard.ts`) and the board is SVG, so it costs nothing while idle.
 
 The board is drawn as handmade paper craft: a fine grain on island tops, fluted corrugated cardboard on the front and side edges under a thin laminated liner, a hard offset paper shadow under each island, slightly hand-cut corners, and cutouts with a white die-cut margin, their own offset shadow and a small fixed tilt. Every imperfection is seeded by the island key or file path, so it is identical on every render. The material is two shared SVG patterns (`rv-grain`, `rv-flute`) and plain shapes, with no filters, so its cost grows only linearly with what is drawn. Texture never sits under text: labels stand on the table in front of the islands, and the only in-island text (`+N more`) carries an ivory halo. Height still means nothing. The Replay diorama and the Architecture map keep their own materials for now.
-- **Architecture:** the same three-column shell. Left: the source to read, a count of what was read, and Parts, Findings and Entries lists that the top-bar search filters. Center: the architecture map on the ivory stage, with lens, tilt, test and zoom controls above it. Right: an overview (findings, seams between parts, what each tier means) that becomes an inspector for the selected part, connection, finding, entry point or seam, with the lines of code that back each claim. The playback transport and the three.js stage are not mounted on this tab.
-- **Display settings:** camera mode, scene/list center view, motion preference, pause at dialogue and render statistics.
 
 ## The architecture map
 
@@ -46,3 +47,15 @@ The architecture map is an SVG, so it is real text and focusable elements, not p
 ## Craft constraints
 
 Keep the paper stage the visual focal point while preserving clear labels and useful evidence. Use the scene as a map of recorded chronology, not as an explanatory model of hidden reasoning. Do not imply that spatial distance is causal, that a quiet interval contains unobserved work, or that unrecorded repository changes were made by Copilot.
+
+## Screenshots and tour
+
+The README's screenshots (`docs/screenshots/`) and tour (`docs/media/`) are captured from the real Electron app on the fictional demo by `scripts/media.mjs` (`npm run screenshots`, `npm run record:tour`) at 1480 × 920. Regenerate them whenever the UI they show changes, rather than editing images by hand. The tour's pointer and captions are an overlay drawn by the script for the recording only; they are not part of the app.
+
+## Design history
+
+Earlier looks, kept for comparison and not current:
+
+- `docs/history/process-before-platforms.png`: the diorama with continuous directory lanes, before the stepped paper platform islands.
+- `docs/history/final-changes-before-board.png`: Final changes as a per-file replay, before the review board.
+- `docs/history/review-board-before-paper.png`: the review board before its paper material (grain, fluted cardboard edges, die-cut cutouts), and before the story dialogue.

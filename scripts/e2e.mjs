@@ -2,8 +2,8 @@
 // driver and uses it the way a person would: real clicks and key presses against the real window, nothing mocked.
 //
 //   npm run e2e                                      build, then run every check
-//   npm run e2e -- --screenshot docs/shot.png        also save a 1480x920 screenshot of the demo at its recorded question
-//   npm run e2e -- --showcase-dir docs/showcase      also save Architecture and Final changes screenshots
+//   npm run e2e -- --screenshot /tmp/trace-demo.png  also save a 1480x920 screenshot of the demo at its recorded question
+//   npm run e2e -- --showcase-dir /tmp/trace-shots   also save Architecture, Final changes and dialogue screenshots
 //   E2E_VERBOSE=1 npm run e2e                        also print what each step of the edge-case log showed
 //
 // Nothing here reads a real Copilot log. The checks use the committed synthetic fixture
@@ -30,11 +30,11 @@ const showcaseDir = showcaseFlag >= 0 ? (argv[showcaseFlag + 1] ? resolve(argv[s
 const verbose = process.env.E2E_VERBOSE === '1'
 
 if (shotFlag >= 0 && !shotPath) {
-  console.error('--screenshot needs a file path, for example: npm run e2e -- --screenshot docs/screenshot-demo.png')
+  console.error('--screenshot needs a file path, for example: npm run e2e -- --screenshot /tmp/trace-demo.png')
   process.exit(2)
 }
 if (showcaseFlag >= 0 && !showcaseDir) {
-  console.error('--showcase-dir needs a directory path, for example: npm run e2e -- --showcase-dir docs/showcase')
+  console.error('--showcase-dir needs a directory path, for example: npm run e2e -- --showcase-dir /tmp/trace-shots')
   process.exit(2)
 }
 if (!existsSync(join(root, 'out', 'main', 'index.js'))) {
@@ -543,8 +543,11 @@ async function run() {
       [`the line reads "${typing.text}"`, typing.text === "I'll start by finding where sessions get their expiry."]
     ])
     await page.click('section.stage .dlg-text')
-    const whole = await until(() => dialogue(), (d) => d && !d.typing, 'a click to show the whole line', 600)
-    equal(whole.typed, whole.text.length, 'characters shown after the click')
+    await until(() => dialogue(), (d) => d && !d.typing, 'a click to show the whole line', 600)
+    await sleep(300)
+    const whole = await dialogue()
+    equal(whole.typing, false, 'still typing 300 ms after the click')
+    equal(whole.typed, whole.text.length, 'characters shown 300 ms after the click')
     await press('Home')
     await until(() => dialogue(), (d) => d?.speaker === 'user', 'Home to bring back the kickoff')
     const box = await page.locator('.timeline[role="slider"]').boundingBox()

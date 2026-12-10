@@ -611,9 +611,10 @@ function Journey({ review, current, notes }: { review: Review; current: number; 
   const picked = pick?.kind === 'beat' ? pick.index : -1
   const shown = picked >= 0 ? picked : current
   useEffect(() => {
-    if (shown < 0) return
-    const el = list.current?.querySelector<HTMLElement>(`[data-beat="${shown}"]`)
-    el?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reducedMotion(motion) ? 'auto' : 'smooth' })
+    const behavior = reducedMotion(motion) ? 'auto' : 'smooth'
+    // Before the first beat (the start of the session) the strip goes back to its start.
+    if (shown < 0) list.current?.parentElement?.scrollTo({ left: 0, behavior })
+    else list.current?.querySelector<HTMLElement>(`[data-beat="${shown}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior })
   }, [shown, motion])
   if (review.beats.length === 0) {
     return <p className="journey-empty">No recorded steps to group into a journey.</p>

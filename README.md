@@ -1,65 +1,142 @@
-# TRACE
+# Copilot Trace
 
-TRACE (Copilot Trace) is an unofficial, local-first desktop explorer for GitHub Copilot session logs. It turns recorded public messages and actions into a replayable timeline, with the original records available as evidence. It does not expose hidden model reasoning.
+Copilot Trace (TRACE) is an unofficial, local-first desktop app for replaying a local GitHub Copilot CLI session as a paper diorama. Use it to answer questions like *What did I ask for? Which test failed? What did I tell Copilot to do next? Was this file edited after the last test run?* Every replay starts from a log, not a reconstruction of what the model was thinking.
 
-The app opens on a clearly labelled fictional demo. To inspect real data, use **Open a session** to choose a local `events.jsonl` file or load a discovered session from `~/.copilot/session-state`. Imported logs are read-only.
+[![A 17-second preview of the TRACE tour: the kickoff request in a paper dialogue box, then Follow replaying the session with a Copilot line, up to a recorded question](docs/media/trace-tour-preview.gif)](docs/media/trace-tour.mp4)
 
-![TRACE paused at a recorded question in the fictional demo](docs/screenshot-demo.png)
+*Preview of the tour. [Watch the full 60-second tour (MP4)](docs/media/trace-tour.mp4): kickoff request, Follow replay, a Copilot line, a failed test, the review board, a beat, a file diff and the Architecture map, all on the fictional demo.*
 
-Directory lanes are drawn as stepped paper platform islands; island heights are decorative only. The earlier continuous-lane look is kept for comparison in `docs/screenshot-demo-before-platforms.png`.
+[Run the demo](#run-the-demo) · [Walk through the demo](#walk-through-the-demo) · [Explore your own session](#explore-your-own-session) · [Keyboard](#keyboard) · [Privacy and safety](#privacy-and-safety) · [Support](#support) · [Development](#development)
 
-The replay opens with the request that started the session. A flat paper profile at the left edge of the stage says it in a dialogue box, and the Copilot cutout says short verbatim lines from its own recorded messages at a few notable moments.
+## Run the demo
 
-![The kickoff request in a paper dialogue box at the start of the fictional demo](docs/showcase/dialogue-kickoff.png)
-
-![A Copilot line, quoted from its recorded message right after a failed test run, while Follow replays the fictional demo](docs/showcase/dialogue-copilot.png)
-
-### More views
-
-**Final changes** opens on a review board: changed areas of the repository as paper islands, a summary of what changed and how the session went about it, and the recorded beats.
-
-![The Final changes review board in the fictional demo: changed areas, summary and recorded beats](docs/screenshot-review.png)
-
-With a beat selected, the board draws its numbered route and the panel lists its recorded steps: `docs/screenshot-review-beat.png`. Selecting a changed file goes one step deeper, to its diff and the recorded steps that name it.
-
-![TRACE Final changes with one file selected in the fictional demo: its recorded steps and diff](docs/showcase/final-changes.png)
-
-**Architecture** turns a repository into a navigable map of components, connections, entry points and infrastructure.
-
-![TRACE Architecture map of the fictional acme-portal repository](docs/showcase/architecture.png)
-
-The earlier Final changes view, a per-file replay, is kept for comparison in `docs/screenshot-review-before.png`. The same board before its paper material (grain, fluted cardboard edges, die-cut cutouts) is in `docs/screenshot-review-before-paper.png`.
-
-## What works
-
-- Replay, pause, scrub, step, change speed, follow the playhead, and jump between notable events.
-- Read the session as a story: the kickoff request and each later request appear in a paper dialogue box spoken by a profile cutout, and the Copilot cutout speaks about one sentence quoted verbatim from its own recorded messages (or `report_intent` text, when the log has it) at a few moments: its first reply to a request, right after a failure, before a retry, after an answered question, before the first edit in a new area, before a new kind of step, and its last message. Which messages get a box is a **Heuristic**, said on each box; the words are **Recorded**. Stretches with no public message get no box, reasoning fields are never read, and nothing is paraphrased or generated. Lines are rate-limited and deduplicated, end at a recorded question, follow the playhead when you scrub, type out at a readable pace (click, Enter or Space shows the whole line; reduced motion shows it at once), and are announced politely to screen readers. Long requests are cut at a word with **Show all**; the tag opens the whole recorded message in the inspector. **Pause at dialogue** (Display settings) stops playback where a line begins: in Follow by default, or always, or never. The review board opens with the kickoff request and marks the beats that carry a Copilot line.
-- Explore the same selection in the paper diorama or a flat list. Use search and filters for event kinds, failures, quiet intervals and file types.
-- Inspect sanitized raw evidence and line references. The import report calls out malformed, oversized and unsupported records.
-- Compare a selected repository's base/head and working tree in **Final changes**. The app marks files named by recorded steps; it does not invent attribution for other changes.
-- Start Final changes on the **review board**: a 2.5D paper board that shows *what* changed and *how* the session went about it. Areas of the repository are paper islands placed by the Architecture map of the compared head (or grouped by folder when no map is available), with changed files as cutouts whose shape says added, modified, deleted or renamed; untouched parts stay muted. The recorded session is grouped into chronological beats (explore, edit, skill, command, question, failure) shown as chips and as a numbered route over the islands. The summary lists changed areas, the observed approach and whether any check was recorded after the last edit. Selecting an area or beat focuses the board, shows its recorded steps and moves the timeline; a changed file opens its diff, and **Back to review** returns. **Replay** swaps the board for the diorama. Paths named in the log are associations, not proof the session authored a change; the route shows order, not cause; a recorded test run is not coverage. Island height is uniform and ranks nothing.
-- Read a repository's structure in **Architecture**: a static analysis drawn as a 2.5D map of parts (folders and packages) stacked in tiers from the interface at the front to data and infrastructure at the back. Edges show imports, IPC channels, HTTP routes matched to the requests that call them, data and external services, and what Dockerfiles, Compose files and CI workflows build and run. Entry points and findings (import cycles, layer breaks, imports that point at files that are not there, large files, parts no test imports, files nothing imports, requests no route serves) are listed with the lines that back them. On crowded maps, **Folders** folds related parts into districts that can be opened individually; high-dependency parts get hub badges, and large connection sets stay hidden until you point at a part or choose **Show all**. The **This session** lens overlays what the Copilot session read, edited or failed on, and what the final changes touched. The fictional demo has its own invented repository, so the tab works on first launch.
-- Keep provenance explicit: **Recorded** facts come from source records, **Derived** details are calculated from those facts, and **Heuristic** labels are interpretations. In Architecture nothing is Recorded except session activity: imports, routes and channels are Derived from the code, and the tier a part sits in is a Heuristic.
-
-The event format can change. TRACE imports the event types it understands and reports unsupported types rather than claiming complete coverage. A quiet interval means only that no records were observed during that interval; it is not evidence of hidden thoughts.
-
-## Run locally
-
-Requires Node.js 22.12 or newer and npm.
+With **Git, Node.js 22.12 or newer, and npm**, run:
 
 ```sh
-npm install
+git clone https://github.com/JinLee794/copilot-trace.git
+cd copilot-trace
+npm ci
 npm run dev
 ```
 
-For a production build and local preview:
+The app opens on **Fictional demo**. You don't need a Copilot log or a repository of your own to follow the walkthrough below; every screenshot and the tour come from that demo. For a production build and local preview, run `npm run build` and then `npm start`.
 
-```sh
-npm run build
-npm start
-```
+## Walk through the demo
 
-## Checks and measurements
+### Hear the request
+
+The replay opens with the request that started the session. A flat paper profile at the left edge of the stage says it in a dialogue box, typed out at a readable pace. Click the box, or press `Enter` or `Space` on it, to show the whole line at once; **Show all** expands a long request. The **Recorded** tag means the words are quoted from the log.
+
+![The kickoff request in a paper dialogue box at the start of the fictional demo. A profile cutout at the left edge of the stage says it; the tag reads You asked, 00:03, Recorded.](docs/screenshots/kickoff.png)
+
+### Follow a decision
+
+The demo user asks for sessions to refresh before people get signed out. In **Process**, press `K` to jump between notable steps until Copilot asks whether to keep the 30-minute session length. The inspector shows **Keep 30 minutes** because that's what the user answered. It's a replay, not a question you can answer now. Use `←` and `→` to step through what happened next, or `Space` to play and pause.
+
+![TRACE paused at a recorded question. The paper diorama marks the stop, the timeline shows when it happened, and the inspector shows the recorded answer: Keep 30 minutes.](docs/screenshots/process.png)
+
+### Hear Copilot out
+
+Turn on **Follow Copilot** (`F`) and press `Space`. The flat Copilot cutout flies along the event path and, at a few moments, says about one sentence quoted verbatim from its own recorded messages: here, right after the failed test run. The words are recorded; *which* messages get a box is a rule, so each box is labelled **Heuristic moment** with the rule that picked it. A stretch with no public message gets no box. Click the tag to open the whole recorded message in the inspector. Follow pauses where a line begins and **Play** carries on; change that under **Pause at dialogue** in Display settings (In Follow, Always or Never).
+
+![Follow replaying the fictional demo. The Copilot cutout stands on session.ts and a dialogue box quotes its recorded message: The refreshed session got two windows instead of one. Fixing the arithmetic.](docs/screenshots/copilot-line.png)
+
+### Inspect a failed test
+
+Switch from **Scene** to **List**, turn on **Failed only**, and select **Run the refresh tests**. The inspector distinguishes what the log says (`npm test -- refresh` exited with code `1`) from what TRACE infers (the command name looks like a test). Open **Evidence** to see the sanitized record and its source line. **Clear filters** to see the later test run that passed.
+
+![The List view filtered to failed steps. The inspector shows the failed command, exit code 1 as Recorded, the test-like name as Heuristic, and the assertion output.](docs/screenshots/failed-test.png)
+
+### Review the final changes
+
+Open **Final changes**. Before you read a diff, the review board shows *what* changed and *how* the session went about it. Areas of the repository are paper islands, placed by the Architecture map of the compared head; changed files stand on them as cutouts whose shape says added, modified, deleted or renamed, and areas nothing touched stay muted. The recorded session runs along the bottom as beats (explore, edit, check, command, question, skill, delegation, failure), grouped by request. The panel keeps Git facts and session associations apart and says whether a check was recorded after the last edit: in the demo, none was.
+
+![The Final changes review board on the fictional demo: changed areas as paper islands, the kickoff request as the opening line, recorded beats along the bottom, and a summary of what changed and how the session went.](docs/screenshots/review-board.png)
+
+Select a beat to draw its numbered route over the islands and list its recorded steps. Beats with a speech mark carry a Copilot line, which the board shows below the islands. **Previous** and **Next** move between beats; **Open in Process** returns to the replay at that beat. The route shows order, not cause.
+
+![A selected edit beat on the review board: its numbered route between islands, the Copilot line it carries, and its recorded steps in the panel.](docs/screenshots/review-beat.png)
+
+### Compare the result with the replay
+
+Select `config/session.json` in **Changed files**. The diff shows that the session length stayed at 30 minutes and a five-minute refresh window was added. Its linked evidence puts the full test run **before** this last edit. Choose **Open last recorded edit** to return to the log entry behind the change, or **Back to review** to return to the board.
+
+![Final changes for config/session.json. The diff adds refreshWindowMinutes, and the linked evidence places the edit after the full test suite.](docs/screenshots/final-changes.png)
+
+### See the shape of the repository
+
+**Architecture** reads the repository as a map of parts stacked in tiers, from the interface at the front to infrastructure at the back, with the connections between them, entry points and findings to check. The **This session** lens overlays what the session read, edited or failed on. The demo has its own invented repository, so the tab works on first launch.
+
+![The Architecture map of the fictional acme-portal repository: parts in six tiers, their connections, and the inspector listing findings and seams between parts.](docs/screenshots/architecture.png)
+
+## Explore your own session
+
+1. Click the **session name** at the top left. In **Open a session**, pick a discovered session under `~/.copilot/session-state`, or choose **Open an events.jsonl file…** to browse to a local log.
+2. Press `/` to search steps, files or commands. If a message seems missing, enable **Replies**, which is off by default. Click the **record count** at the bottom right for the import report: it lists malformed lines, oversized records and event types TRACE didn't recognize.
+3. For a Git comparison, open **Final changes**. If TRACE can't find the original checkout, use **Choose repository…** and select it yourself. Pick **Base** and **Compare** to inspect local refs or uncommitted changes. This reads local Git state; it doesn't fetch a pull request or reconstruct the files as they were at every step.
+
+## What the evidence can tell you
+
+| Label | How to read it |
+| --- | --- |
+| **Recorded** | The log contains it: a command returned exit code `1`, a user selected an answer, or Copilot wrote the words in a dialogue box. |
+| **Derived** | TRACE calculated it from recorded fields, such as a duration from two timestamps, or read it from code by a fixed rule, such as an import on the Architecture map. A quiet gap means no records were observed, not that Copilot was idle or thinking. |
+| **Heuristic** | TRACE inferred it from wording, timing or order: a command that looks like a test, which messages get a dialogue box, or the tier a part sits in. “No recorded check after the last edit” does not rule out a test in CI or another session. |
+
+A file linked to a step means the log **named that path**; it doesn't establish who authored every line in today's diff. The event format can change: TRACE imports the event types it understands and reports the rest rather than claiming complete coverage.
+
+## What works
+
+- **Process.** Replay, pause, scrub, step, change speed, follow the playhead with the camera, and jump between notable steps (failures, questions, interruptions, corrections). See the same selection as a paper diorama or a flat list; search and filter by event kind, failures, quiet gaps and file types. The inspector shows sanitized raw evidence with line and byte references, and the import report calls out malformed, oversized and unsupported records.
+- **Story dialogue.** The kickoff request and each later request are said by a profile cutout; the Copilot cutout says about one sentence quoted verbatim from its recorded messages (or `report_intent` text, when the log has it) at a few moments: its first reply to a request, right after a failure, before a retry, after an answered question, before the first edit in a new area, before a new kind of step, and its last message. Lines are rate-limited and deduplicated, end at the next request, line or recorded question, follow the playhead when you scrub, and are announced politely to screen readers. Reduced motion shows each line at once. Reasoning fields are never read, and nothing is paraphrased or generated.
+- **Final changes.** Compare a repository's base and head, or its working tree, read-only. The review board groups changed files by area and the session by beat; selecting an area or beat focuses the board, lists its recorded steps and moves the timeline, and a changed file opens its diff with the recorded steps that name it. **Replay** swaps the board for the diorama. Island height is uniform and ranks nothing; a recorded test run is not coverage.
+- **Architecture.** A static analysis of a repository drawn as a 2.5D paper map: imports, IPC channels, HTTP routes matched to the requests that call them, data and external services, and what Dockerfiles, Compose files and CI workflows build and run. Entry points and findings (import cycles, layer breaks, imports of files that are not there, large files, parts no test imports, files nothing imports, requests no route serves) come with the lines that back them. On crowded maps, **Folders** folds related parts into districts, hub badges mark parts many others depend on, and large connection sets stay hidden until you point at a part or choose **Show all**.
+- **Paper materials.** Directory lanes are stepped cardstock platforms; the review board has paper grain, fluted cardboard edges, offset paper shadows and die-cut cutouts with small fixed tilts seeded by path, so every render is identical. Heights and tilts are decoration and encode nothing.
+
+## Keyboard
+
+Press `?` in the app for this list and the definitions above.
+
+| Where | Keys | Action |
+| --- | --- | --- |
+| Process | `Space` | Play or pause |
+| | `←` `→` | Previous or next step (`Shift` moves five) |
+| | `Home` `End` | First or last step |
+| | `J` `K` | Previous or next notable step; with none left, the start or the end |
+| | `F` | Follow Copilot with the camera |
+| | `1` `2` `3` | Overview, Follow or Inspect camera |
+| | `[` `]` | Slower or faster playback |
+| | `E` | Show or hide raw evidence for the selected step |
+| | `/` | Search |
+| Dialogue | `Enter` `Space` | On a focused dialogue box, show the whole line (a click does the same) |
+| Review board | `←` `→` `↑` `↓` | Move between areas |
+| | `Enter` `Space` | Select the focused area |
+| | `Esc` | Let go of the selected area or beat |
+| | `+` `−` `0` | Zoom in, zoom out, fit the whole board |
+| Architecture | `←` `→` `↑` `↓` | Move between parts |
+| | `Enter` `Space` | Select the focused part |
+| | `Esc` | Clear the selection |
+| | `+` `−` `0` | Zoom in, zoom out, fit the whole map; drag, scroll and double-click do the same with a pointer |
+
+## Privacy and safety
+
+TRACE reads logs and repositories without changing them or executing commands found in a log.
+
+- Filesystem access, session discovery, parsing, evidence reads and Git operations stay in Electron's main process. The renderer receives opaque handles and a narrow preload bridge, not arbitrary filesystem access.
+- Imported content is displayed as inert text. Reasoning/thinking field values are withheld from imported and raw evidence views; their field names may remain visible in sanitized evidence. Secret-looking values are masked.
+- The renderer has no network access. The only page permission is sanitized clipboard writing.
+- Git is invoked without a shell and through a read-only command allowlist. Hooks, external diff, pager, fsmonitor, protocol-ext and configured content filters are neutralized or disabled; worktree inspection fails closed if filter configuration cannot be handled safely. Lazy fetching of missing objects is disabled, so a partial clone never reaches for the network.
+- Architecture reads a repository through the same guarded service: it lists files with `ls-files`/`ls-tree` and reads blobs with `cat-file`, or reads the working tree through the guarded file reader, and runs the analysis in a worker thread with a time limit. It never runs a build, a script, a package manager or any code from the repository, and it does not use the network.
+
+Git inspection has practical limits: a time-of-check/time-of-use window remains between filter scanning and a Git command; submodule-only changes are ignored; LFS-style filtered files may appear modified against pointers; and reading a submodule path as file content is unsupported. Ref lists are capped at 300.
+
+## Support
+
+The app has been exercised on **macOS arm64**. Windows is untested; no Linux compatibility claim is made here. Import is best-effort as Copilot's event format changes. If 3D rendering is unavailable, the same steps are available in **List**.
+
+For an import or display problem, [open a project issue](https://github.com/JinLee794/copilot-trace/issues) with your OS, Node version, steps to reproduce, and whether it happens in the fictional demo. For import issues, share counts or event type names from the import report, not a private log. Prompts, paths, command output and screenshots can still contain sensitive information.
+
+## Development
 
 ```sh
 npm run typecheck
@@ -67,19 +144,16 @@ npm test
 npm run e2e
 ```
 
-The e2e suite builds and launches the real Electron app, then exercises playback, search, filters, evidence, Git comparisons, read-only behavior, layout sizes and renderer boundaries. It uses committed synthetic data and throw-away repositories; it does not read a real Copilot log.
+The e2e suite builds and launches the real Electron app, then exercises playback, search, filters, evidence, the story dialogue, the review board, Git comparisons, Architecture, read-only behavior, layout sizes and renderer boundaries. It uses committed synthetic data and throw-away repositories; it does not read a real Copilot log.
 
-Capture the fictional demo at its recorded question:
-
-```sh
-npm run e2e -- --screenshot docs/screenshot-demo.png
-```
-
-Capture the Architecture and file-level Final changes screenshots shown above. The runner uses only the fictional demo and checks that local paths are not visible before saving:
+Regenerate the screenshots and the tour from the real app on the fictional demo. Both build first, point session discovery at an empty temporary folder, and check the window text for the home directory and user name before every capture:
 
 ```sh
-npm run e2e -- --showcase-dir docs/showcase
+npm run screenshots   # docs/screenshots/*.png
+npm run record:tour   # docs/media/trace-tour.mp4 and trace-tour-preview.gif
 ```
+
+The tour needs ffmpeg with libx264 (set `FFMPEG` to its path if it is not on `PATH`).
 
 Benchmark the streaming importer with a local log:
 
@@ -89,18 +163,9 @@ TRACE_BENCH_FILE="$HOME/.copilot/session-state/<session-id>/events.jsonl" npm ru
 
 Add `TRACE_BENCH_DUMP=1` to print per-step titles. Benchmark output can contain text from the chosen log; keep it private.
 
-`TRACE_SESSION_ROOT`, `TRACE_E2E_FILE` and `TRACE_E2E_REPO` are test/automation overrides read by Electron's main process. They are not renderer inputs or general application settings. The e2e runner sets them to temporary synthetic data.
+`TRACE_SESSION_ROOT`, `TRACE_E2E_FILE` and `TRACE_E2E_REPO` are test/automation overrides read by Electron's main process. They are not renderer inputs or general application settings. The e2e and media scripts set them to temporary synthetic data.
 
-## Privacy and safety
-
-- Filesystem access, session discovery, parsing, evidence reads and Git operations stay in Electron's main process. The renderer receives opaque handles and a narrow preload bridge, not arbitrary filesystem access.
-- The app does not write to session logs or repositories. Imported content is displayed as inert text; commands found in logs are never executed.
-- Reasoning/thinking field values are withheld from imported and raw evidence views. Their field names may remain visible in sanitized evidence.
-- The renderer has no network access. The only page permission is sanitized clipboard writing.
-- Git is invoked without a shell and through a read-only command allowlist. Hooks, external diff, pager, fsmonitor, protocol-ext and configured content filters are neutralized or disabled; worktree inspection fails closed if filter configuration cannot be handled safely. Lazy fetching of missing objects is disabled, so a partial clone never reaches for the network.
-- Architecture reads a repository through the same guarded service: it lists files with `ls-files`/`ls-tree` and reads blobs with `cat-file`, or reads the working tree through the guarded file reader, and runs the analysis in a worker thread with a time limit. It never runs a build, a script, a package manager or any code from the repository, and it does not use the network. Evidence lines are redacted like the rest of the app.
-
-Git inspection has practical limits: a time-of-check/time-of-use window remains between filter scanning and a Git command; submodule-only changes are ignored; LFS-style filtered files may appear modified against pointers; and reading a submodule path as file content is unsupported. Ref lists are capped at 300.
+Design direction and history are in [DESIGN.md](DESIGN.md); product scope is in [PRODUCT.md](PRODUCT.md).
 
 ## Measured on one machine
 

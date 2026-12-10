@@ -27,10 +27,12 @@ Developers and reviewers who want to inspect a Copilot session stored on their o
 
 - Electron desktop shell with a fictional first-launch demo and read-only local `events.jsonl` discovery/open flows.
 - Searchable, filterable, replayable process view with a 2.5D paper diorama, flat-list alternative, event inspector and sanitized evidence.
-- Read-only Git base/head and working-tree comparison for a selected repository.
+- A story dialogue that stages the session as paper theatre: the kickoff request and later requests in a dialogue box spoken by a profile cutout, and a few short Copilot lines quoted verbatim from its recorded public messages at heuristically chosen, labelled moments. No generated, summarised or paraphrased text, and nothing from reasoning fields.
+- Read-only Git base/head and working-tree comparison for a selected repository, opening on a review board: changed areas as paper islands placed by the architecture map, changed files as cutouts by change kind, and the session as chronological beats with their recorded steps, before any single file's diff.
 - A read-only **Architecture** map of the selected repository: a static analysis that shows which parts feed which, where the front end meets the back end, the entry points, how the infrastructure files fit around the code, and where the structure looks wrong. Crowded maps can fold into explorable folder districts and quiet dense connection sets until a person focuses a part. It can overlay what a session read, edited or failed on.
+- A handmade paper material (grain, cardboard edges, die-cut cutouts, deterministic imperfections) that is decoration only: no height, tilt or offset encodes a value.
 - Import diagnostics and recorded/derived/heuristic provenance labels.
 
 ## Not in scope
 
-Cloud ingestion, an LLM summary layer, execution of commands from a session, hidden chain-of-thought, write access to session logs or repositories, fabricated historical snapshots, and unsupported risk or coverage scores. For Architecture also: running, building or installing anything from the analyzed repository, runtime tracing, live infrastructure inspection, and quality, risk or "health" scores for a codebase.
+Cloud ingestion, an LLM summary layer or generated narration, execution of commands from a session, hidden chain-of-thought, write access to session logs or repositories, fabricated historical snapshots, and unsupported risk or coverage scores. For Architecture also: running, building or installing anything from the analyzed repository, runtime tracing, live infrastructure inspection, and quality, risk or "health" scores for a codebase.
