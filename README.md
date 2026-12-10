@@ -6,6 +6,16 @@ The app opens on a clearly labelled fictional demo. To inspect real data, use **
 
 ![TRACE paused at a recorded question in the fictional demo](docs/screenshot-demo.png)
 
+### More views
+
+**Architecture** turns a repository into a navigable map of components, connections, entry points and infrastructure.
+
+![TRACE Architecture map of the fictional acme-portal repository](docs/showcase/architecture.png)
+
+**Final changes** shows the repository comparison alongside the evidence TRACE has for the session's recorded edits.
+
+![TRACE Final changes view in the fictional demo](docs/showcase/final-changes.png)
+
 ## What works
 
 - Replay, pause, scrub, step, change speed, follow the playhead, and jump between notable events.
@@ -47,6 +57,12 @@ Capture the fictional demo at its recorded question:
 
 ```sh
 npm run e2e -- --screenshot docs/screenshot-demo.png
+```
+
+Capture the Architecture and Final changes screenshots shown above. The runner uses only the fictional demo and checks that local paths are not visible before saving:
+
+```sh
+npm run e2e -- --showcase-dir docs/showcase
 ```
 
 Benchmark the streaming importer with a local log:

@@ -3,6 +3,7 @@
 //
 //   npm run e2e                                      build, then run every check
 //   npm run e2e -- --screenshot docs/shot.png        also save a 1480x920 screenshot of the demo at its recorded question
+//   npm run e2e -- --showcase-dir docs/showcase      also save Architecture and Final changes screenshots
 //   E2E_VERBOSE=1 npm run e2e                        also print what each step of the edge-case log showed
 //
 // Nothing here reads a real Copilot log. The checks use the committed synthetic fixture
@@ -24,10 +25,16 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const argv = process.argv.slice(2)
 const shotFlag = argv.indexOf('--screenshot')
 const shotPath = shotFlag >= 0 ? (argv[shotFlag + 1] ? resolve(argv[shotFlag + 1]) : null) : null
+const showcaseFlag = argv.indexOf('--showcase-dir')
+const showcaseDir = showcaseFlag >= 0 ? (argv[showcaseFlag + 1] ? resolve(argv[showcaseFlag + 1]) : null) : null
 const verbose = process.env.E2E_VERBOSE === '1'
 
 if (shotFlag >= 0 && !shotPath) {
   console.error('--screenshot needs a file path, for example: npm run e2e -- --screenshot docs/screenshot-demo.png')
+  process.exit(2)
+}
+if (showcaseFlag >= 0 && !showcaseDir) {
+  console.error('--showcase-dir needs a directory path, for example: npm run e2e -- --showcase-dir docs/showcase')
   process.exit(2)
 }
 if (!existsSync(join(root, 'out', 'main', 'index.js'))) {
@@ -970,6 +977,23 @@ async function run() {
       assert(!text.includes(work) && !text.includes(homedir()), 'A local path is visible in the window, so it must not be committed.')
       mkdirSync(dirname(shotPath), { recursive: true })
       await page.screenshot({ path: shotPath, scale: 'css' })
+    })
+  }
+
+  if (showcaseDir) {
+    await check(`Architecture and Final changes screenshots -> ${showcaseDir}`, async () => {
+      mkdirSync(showcaseDir, { recursive: true })
+      await openArchitecture()
+      await sleep(400)
+      const architectureText = await page.evaluate(() => document.body.innerText)
+      assert(!architectureText.includes(work) && !architectureText.includes(homedir()), 'A local path is visible in the Architecture screenshot.')
+      await page.screenshot({ path: join(showcaseDir, 'architecture.png'), scale: 'css' })
+      await tabButton('Final changes').click()
+      await page.waitForSelector('.cf-row')
+      await sleep(300)
+      const changesText = await page.evaluate(() => document.body.innerText)
+      assert(!changesText.includes(work) && !changesText.includes(homedir()), 'A local path is visible in the Final changes screenshot.')
+      await page.screenshot({ path: join(showcaseDir, 'final-changes.png'), scale: 'css' })
     })
   }
 
