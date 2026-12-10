@@ -222,6 +222,7 @@
 }
 
 .map-block[data-selected] .face,
+.map-block[data-raised] .face,
 .map-block:focus-visible .face {
   stroke: var(--indigo-ink);
   stroke-width: 2.5;

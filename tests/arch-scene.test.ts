@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blockSize, fitLabel, fitView, focusView, layoutScene, LENS_KINDS, neighborBlock, panBy, reach, sceneOptionsFor, zoomAt, type SceneOptions } from '../src/core/arch/scene'
+import { blockSize, fitLabel, fitView, focusView, induced, layoutScene, LENS_KINDS, neighborBlock, panBy, reach, sceneOptionsFor, zoomAt, type SceneOptions } from '../src/core/arch/scene'
 import type { ArchEdge, ArchNode, CodebaseMap, EdgeKind, Tier } from '../src/core/arch/types'
 
 function node(name: string, tier: Tier, over: Partial<ArchNode> = {}): ArchNode {
@@ -200,6 +200,22 @@ describe('reach', () => {
     expect(reach(map, 4, 'down').nodes.has(2)).toBe(true)
     expect(reach(map, 4, 'down', new Set(['tests'])).nodes.has(3)).toBe(false)
     expect(reach(map, 3, 'down').nodes.size).toBe(1)
+  })
+})
+
+describe('induced', () => {
+  const nodes = [node('a', 'interface'), node('b', 'bridge'), node('c', 'services'), node('d', 'shared')]
+  const map = mapOf(nodes, [edge(0, 1, 'expose'), edge(1, 2, 'ipc'), edge(2, 3, 'import')])
+
+  it('keeps only the connections that run between two of the given parts', () => {
+    const r = induced(map, new Set([1, 2, 3]))
+    expect([...r.nodes].sort()).toEqual([1, 2, 3])
+    expect([...r.edges].sort()).toEqual([1, 2])
+  })
+
+  it('has no connections for a lone part or for parts that do not touch', () => {
+    expect(induced(map, new Set([1])).edges.size).toBe(0)
+    expect(induced(map, new Set([0, 3])).edges.size).toBe(0)
   })
 })
 

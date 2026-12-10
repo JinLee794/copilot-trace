@@ -517,6 +517,15 @@ export function reach(
   return { nodes, edges }
 }
 
+/** The given parts and the connections that run between two of them: the picture of "just these parts". */
+export function induced(map: CodebaseMap, nodes: ReadonlySet<number>): { nodes: ReadonlySet<number>; edges: ReadonlySet<number> } {
+  const edges = new Set<number>()
+  map.edges.forEach((e, i) => {
+    if (nodes.has(e.from) && nodes.has(e.to)) edges.add(i)
+  })
+  return { nodes, edges }
+}
+
 // --- keyboard navigation -------------------------------------------------------------------------------------------
 
 export type NavDirection = 'left' | 'right' | 'back' | 'front'
