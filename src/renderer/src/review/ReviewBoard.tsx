@@ -254,7 +254,7 @@ function IslandShape({
   if (!area) {
     return (
       <g className="ri ri-context" data-tier={tier} aria-hidden="true">
-        {paper}
+        <g className="ri-paper">{paper}</g>
         <text className="ri-name ri-name-muted" x={labelAt.x} y={labelAt.y}>
           {fitLabel(island.label, labelPx)}
         </text>

@@ -6,6 +6,10 @@
 // Both build the app first. Nothing is read from this computer: the session folder points at an empty temporary
 // directory, and before every capture the window text is checked for the home directory, the user name and that folder.
 // The tour needs ffmpeg with libx264 (set FFMPEG to its path if it is not on PATH).
+//
+// Add `--theme light` (the default) or `--theme dark` to capture one appearance; the run emulates the system
+// appearance (prefers-color-scheme), so the app's own Theme setting stays on System, as it is on first launch, and the
+// result does not depend on this computer's appearance. `--out <dir>` picks another folder.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -20,11 +24,17 @@ const executablePath = nodeRequire('electron')
 
 const [command, ...args] = process.argv.slice(2)
 if (command !== 'screenshots' && command !== 'tour') {
-  console.error('usage: node scripts/media.mjs screenshots|tour [--out <dir>]')
+  console.error('usage: node scripts/media.mjs screenshots|tour [--theme light|dark] [--out <dir>]')
   process.exit(2)
 }
 const outFlag = args.indexOf('--out')
 const out = resolve(root, outFlag >= 0 && args[outFlag + 1] ? args[outFlag + 1] : command === 'tour' ? 'docs/media' : 'docs/screenshots')
+const themeFlag = args.indexOf('--theme')
+const theme = themeFlag >= 0 ? args[themeFlag + 1] : 'light'
+if (theme !== 'light' && theme !== 'dark') {
+  console.error('--theme takes light or dark')
+  process.exit(2)
+}
 const SIZE = { width: 1480, height: 920 }
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
@@ -43,8 +53,12 @@ async function launch(videoDir) {
   app = await electron.launch({ executablePath, args: [root], cwd: root, env, ...(videoDir ? { recordVideo: { dir: videoDir, size: SIZE } } : {}) })
   page = await app.firstWindow()
   page.setDefaultTimeout(15000)
-  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(size.width, size.height), SIZE)
+  await page.emulateMedia({ colorScheme: theme })
+  await app.evaluate(({ BrowserWindow }, size) => {
+    BrowserWindow.getAllWindows()[0].setContentSize(size.width, size.height)
+  }, SIZE)
   await page.waitForSelector('.stage canvas')
+  await until(() => page.evaluate(() => document.documentElement.dataset.scheme), (scheme) => scheme === theme, `the ${theme} theme`)
   await until(() => page.evaluate(() => [innerWidth, innerHeight]), ([w, h]) => w === SIZE.width && h === SIZE.height, 'the window size')
   await settled()
 }
@@ -223,11 +237,11 @@ async function addTourOverlay() {
     const pointer = document.createElement('div')
     pointer.id = 'tour-pointer'
     pointer.style.cssText =
-      'position:fixed;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:rgba(201,196,244,.55);border:2px solid #fff;box-shadow:0 2px 8px rgba(20,22,40,.45);pointer-events:none;z-index:2147483647;transform:translate(740px,460px);transition:transform .55s cubic-bezier(.3,.7,.3,1),background .2s'
+      'position:fixed;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:rgba(196,98,58,.6);border:2px solid #fff;box-shadow:0 2px 8px rgba(43,34,26,.45);pointer-events:none;z-index:2147483647;transform:translate(740px,460px);transition:transform .55s cubic-bezier(.3,.7,.3,1),background .2s'
     const caption = document.createElement('div')
     caption.id = 'tour-caption'
     caption.style.cssText =
-      'position:fixed;left:12px;bottom:4px;padding:3px 12px;border-radius:999px;background:#c9c4f4;color:#191c33;font:600 13px/18px system-ui,sans-serif;pointer-events:none;z-index:2147483646;opacity:0;transition:opacity .3s'
+      'position:fixed;left:12px;bottom:4px;padding:3px 12px;border-radius:999px;background:#f8f0db;color:#2b221a;font:600 13px/18px system-ui,sans-serif;box-shadow:0 1px 6px rgba(43,34,26,.4);pointer-events:none;z-index:2147483646;opacity:0;transition:opacity .3s'
     document.body.append(pointer, caption)
   })
 }
@@ -260,12 +274,12 @@ async function pointAt(target) {
 async function clickAt(target) {
   const { x, y } = await pointAt(target)
   await page.evaluate(() => {
-    document.getElementById('tour-pointer').style.background = 'rgba(164,156,234,.95)'
+    document.getElementById('tour-pointer').style.background = 'rgba(169,70,32,.95)'
   })
   await page.mouse.click(x, y)
   await sleep(160)
   await page.evaluate(() => {
-    document.getElementById('tour-pointer').style.background = 'rgba(201,196,244,.55)'
+    document.getElementById('tour-pointer').style.background = 'rgba(196,98,58,.6)'
   })
 }
 

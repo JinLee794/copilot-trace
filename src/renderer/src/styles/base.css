@@ -1,56 +1,96 @@
-/* Tokens, reset and the small shared pieces: buttons, tags, notes, popovers, scrollbars. */
+/* Tokens, reset and the small shared pieces: buttons, tags, notes, popovers, scrollbars.
+
+   Light and dark live side by side: every colour is a `light-dark(light, dark)` pair that follows `color-scheme`, so a
+   rule is written once. The page follows the operating system until the app sets data-scheme (Display settings > Theme).
+   Names say what a colour is for, not what it looks like. The canvas and WebGL painters keep matching values in
+   scene/theme.ts; tests/theme.test.ts keeps the two in step. */
 
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
 
-  --ink-0: #0b0f1e;
-  --ink-1: #0f1426;
-  --ink-2: #151b33;
-  --ink-3: #1c2442;
-  --ink-4: #252f58;
-  --line: #2a3358;
-  --line-soft: #1f2748;
+  /* Surfaces. Recessed to raised: well, desk (the page), panel, raised (buttons, chips), selected. */
+  --well: light-dark(#e4dfd5, #0d0b09);
+  --desk: light-dark(#ece8e0, #151210);
+  --panel: light-dark(#f5f2eb, #1e1a17);
+  --raised: light-dark(#fcfaf5, #282420);
+  --selected: light-dark(#eadbcc, #38312b);
+  --line: light-dark(#c4bdb2, #3e3833);
+  --line-soft: light-dark(#dad5cc, #2d2824);
+  /* The edge of a field or the track of a switch, where the edge alone says "this is a control": 3:1 against the panels. */
+  --field-edge: light-dark(#8c8377, #7a736a);
 
-  --text: #e8eaf6;
-  --muted: #98a0c4;
-  --faint: #8089b6;
+  --text: light-dark(#2b221a, #ede9e1);
+  --muted: light-dark(#5f554b, #b3ada4);
+  --faint: light-dark(#675d54, #a29c94);
 
-  --lavender: #b9b4f5;
-  --lavender-deep: #8f86ee;
-  --cornflower: #7f9cf5;
-  --sage: #9cc5a1;
-  --good: #8fcf99;
-  --amber: #f2b84b;
-  --coral: #ef7a6b;
-  --focus: #d9d5ff;
+  /* Terracotta is the action colour: buttons, selection, the playhead. It is never a category colour. */
+  --accent: light-dark(#a94620, #e5905a);
+  --accent-deep: light-dark(#8e3415, #cf7849);
+  --on-accent: light-dark(#fdfaf3, #1e130e);
+  --focus: light-dark(#2063b0, #8cc3fc);
 
-  --ivory: #f6efdf;
-  --paper: #fbf6ea;
-  --charcoal: #2a2f45;
-  --charcoal-soft: #5b6080;
-  --indigo-ink: #4a4390;
+  /* Meaning, shared by every view: green is good or added, red is failed or removed, ochre is a question, denim is read,
+     teal is renamed. */
+  --good: light-dark(#245f38, #7fd091);
+  --amber: light-dark(#7e5904, #e7bf57);
+  --danger: light-dark(#a5262a, #f87d7c);
+  --denim: light-dark(#2f5a8e, #85b6e9);
+  --sage: light-dark(#416943, #93c794);
+  --renamed: light-dark(#1a6b6f, #6fc1c5);
 
-  /* One colour per step kind; the timeline, lists and inspector all read these. */
-  --k-read: #7f9cf5;
-  --k-edit: #b9b4f5;
-  --k-command: #cdd2ee;
-  --k-search: #6fb3c9;
-  --k-skill: #b08fe8;
-  --k-input: #f2b84b;
-  --k-prompt: #8fcf99;
-  --k-reply: #98a0c4;
-  --k-agent: #98a0c4;
-  --k-error: #ef7a6b;
-  --k-quiet: #6d77a8;
-  --k-other: #6d77a8;
+  /* The stage, and what is printed on paper. Paper keeps its own ink in both themes, so a card reads the same either way. */
+  --stage: light-dark(#f8f0db, #2b241d);
+  --paper: light-dark(#faf6ea, #e7dfcb);
+  --paper-ink: #2b221a;
+  --paper-ink-soft: #5d534a;
+  --accent-ink: #7b351e;
+  /* The question flag: ochre paper that takes dark ink in both themes. */
+  --flag: #efc25b;
+  /* A warning sticker: coral paper that takes dark ink in both themes. */
+  --flag-warn: #f08272;
+  /* A failure mark printed on paper (cards, cutouts, beat chips): one red that reads on both themes' paper. */
+  --paper-fail: #b63132;
+
+  /* One colour per step kind; the timeline, lists and inspector all read these. Light values are deep enough to carry white chip text at 4.5:1 on the chip as painted (a fill at 90-94% over the lane). */
+  --k-read: light-dark(#4171ad, #79b0e8);
+  --k-edit: light-dark(#b34f2a, #e5905a);
+  --k-command: light-dark(#564b42, #c0bab0);
+  --k-search: light-dark(#277b7f, #6fc1c5);
+  --k-skill: light-dark(#9d5a78, #d793b1);
+  --k-input: light-dark(#8b6413, #ebbd57);
+  --k-prompt: light-dark(#3d7a4c, #89d298);
+  --k-reply: light-dark(#766d62, #aaa49a);
+  --k-agent: light-dark(#766d62, #aaa49a);
+  --k-error: light-dark(#c13c3b, #f47b74);
+  --k-quiet: light-dark(#7c756b, #7b7369);
+  --k-other: light-dark(#746d64, #7b7369);
 
   --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   --radius: 8px;
   --radius-lg: 14px;
-  --shadow-pop: 0 14px 36px rgba(4, 7, 18, 0.55), 0 2px 8px rgba(4, 7, 18, 0.45);
+  /* Shadows cannot be light-dark pairs, so the cast colour is: warm brown under paper in light, plain black in dark. */
+  --cast: light-dark(rgba(70, 52, 30, 0.28), rgba(0, 0, 0, 0.6));
+  --cast-soft: light-dark(rgba(70, 52, 30, 0.16), rgba(0, 0, 0, 0.45));
+  --shadow-pop: 0 14px 36px var(--cast), 0 2px 8px var(--cast-soft);
+  /* What dims the page behind a dialog or loading card. */
+  --scrim: light-dark(rgba(43, 34, 26, 0.42), rgba(0, 0, 0, 0.58));
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Images cannot be light-dark pairs either; these two follow the scheme through the attribute below. */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235f554b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.25 0 0 0 0 0.22 0 0 0 0 0.15 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+:root[data-scheme='light'] {
+  color-scheme: light;
+}
+
+:root[data-scheme='dark'] {
+  color-scheme: dark;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23b3ada4' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.93 0 0 0 0 0.87 0 0 0 0 0.75 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 *,
@@ -68,7 +108,7 @@ body,
 body {
   margin: 0;
   overflow: hidden;
-  background: var(--ink-1);
+  background: var(--desk);
   color: var(--text);
   font: 13px/1.45 var(--font);
   -webkit-font-smoothing: antialiased;
@@ -119,7 +159,7 @@ summary {
 }
 
 ::selection {
-  background: rgba(185, 180, 245, 0.35);
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 code,
@@ -139,7 +179,7 @@ kbd {
   border: 1px solid var(--line);
   border-bottom-width: 2px;
   border-radius: 5px;
-  background: var(--ink-3);
+  background: var(--raised);
   color: var(--text);
   font-size: 11px;
   line-height: 16px;
@@ -208,9 +248,9 @@ kbd {
   gap: 7px;
   min-height: 30px;
   padding: 0 13px;
-  border: 1px solid color-mix(in srgb, var(--lavender) 42%, var(--line));
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--lavender) 15%, var(--ink-3));
+  background: color-mix(in srgb, var(--accent) 15%, var(--raised));
   color: var(--text);
   font-weight: 600;
   transition:
@@ -219,24 +259,24 @@ kbd {
 }
 
 .button:hover:not(:disabled) {
-  border-color: var(--lavender);
-  background: color-mix(in srgb, var(--lavender) 26%, var(--ink-3));
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 26%, var(--raised));
 }
 
 .link-button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--lavender);
+  color: var(--accent);
   font-size: inherit;
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--lavender) 45%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
   text-underline-offset: 3px;
   text-align: left;
 }
 
 .link-button:hover:not(:disabled) {
-  color: #e2dfff;
+  color: color-mix(in srgb, var(--accent) 70%, var(--text));
   text-decoration-color: currentColor;
 }
 
@@ -254,7 +294,7 @@ kbd {
 
 .icon-button:hover:not(:disabled),
 .icon-button[aria-expanded='true'] {
-  background: var(--ink-3);
+  background: var(--raised);
   color: var(--text);
 }
 
@@ -271,14 +311,14 @@ kbd {
   height: 40px;
   margin: 0 4px;
   border-radius: 50%;
-  background: var(--lavender);
-  color: var(--ink-1);
-  box-shadow: 0 2px 12px rgba(143, 134, 238, 0.35);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--accent) 35%, transparent);
   transition: background-color 0.12s;
 }
 
 .play-button:hover:not(:disabled) {
-  background: #d3cffa;
+  background: var(--accent-deep);
 }
 
 .play-button:disabled {
@@ -291,7 +331,7 @@ kbd {
   padding: 2px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--ink-1);
+  background: var(--desk);
 }
 
 .segmented button {
@@ -310,9 +350,9 @@ kbd {
 }
 
 .segmented button[aria-pressed='true'] {
-  background: var(--ink-4);
+  background: var(--selected);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px rgba(185, 180, 245, 0.45);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 /* Form controls */
@@ -321,11 +361,9 @@ select {
   appearance: none;
   min-height: 30px;
   padding: 0 28px 0 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius);
-  background: var(--ink-3)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2398a0c4' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
-    no-repeat right 9px center;
+  background: var(--raised) var(--chevron) no-repeat right 9px center;
   cursor: pointer;
   max-width: 100%;
   overflow: hidden;
@@ -334,7 +372,7 @@ select {
 }
 
 select:hover {
-  border-color: var(--lavender-deep);
+  border-color: var(--accent-deep);
 }
 
 input[type='search'] {
@@ -342,9 +380,9 @@ input[type='search'] {
   width: 100%;
   min-height: 30px;
   padding: 0 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius);
-  background: var(--ink-2);
+  background: var(--panel);
   color: var(--text);
 }
 
@@ -357,7 +395,7 @@ input[type='search']::-webkit-search-cancel-button {
 }
 
 input[type='search']:hover {
-  border-color: color-mix(in srgb, var(--lavender-deep) 60%, var(--line));
+  border-color: color-mix(in srgb, var(--accent-deep) 60%, var(--field-edge));
 }
 
 /* Small labels */
@@ -376,8 +414,8 @@ input[type='search']:hover {
 }
 
 .tag-demo {
-  border-color: rgba(242, 184, 75, 0.5);
-  background: rgba(242, 184, 75, 0.1);
+  border-color: color-mix(in srgb, var(--amber) 50%, transparent);
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
   color: var(--amber);
 }
 
@@ -388,15 +426,15 @@ input[type='search']:hover {
 }
 
 .count-read {
-  color: var(--cornflower);
+  color: var(--denim);
 }
 
 .count-edit {
-  color: var(--lavender);
+  color: var(--accent);
 }
 
 .count-failed {
-  color: var(--coral);
+  color: var(--danger);
 }
 
 .add {
@@ -404,7 +442,7 @@ input[type='search']:hover {
 }
 
 .del {
-  color: var(--coral);
+  color: var(--danger);
 }
 
 .add,
@@ -450,10 +488,10 @@ input[type='search']:hover {
 
 .error-note {
   padding: 8px 10px;
-  border: 1px solid rgba(239, 122, 107, 0.4);
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
   border-radius: var(--radius);
-  background: rgba(239, 122, 107, 0.09);
-  color: #ffbcb2;
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+  color: var(--danger);
   font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -475,7 +513,7 @@ input[type='search']:hover {
   display: block;
   height: 12px;
   border-radius: 6px;
-  background: var(--ink-3);
+  background: var(--line-soft);
 }
 
 .fatal {
@@ -508,7 +546,7 @@ input[type='search']:hover {
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--ink-2);
+  background: var(--raised);
   box-shadow: var(--shadow-pop);
 }
 
@@ -516,7 +554,7 @@ input[type='search']:hover {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--ink-4) transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {

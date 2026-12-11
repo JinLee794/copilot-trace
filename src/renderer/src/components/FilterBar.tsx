@@ -3,7 +3,6 @@ import { CHIPS } from '@core/filters'
 import { plural } from '@core/format'
 import { resetFilters, toggleChip, toggleExt, updateFilters } from '../actions'
 import { useDerived } from '../derived'
-import { KIND_COLOR } from '../scene/theme'
 import { useTrace } from '../store'
 import { ExtBadge, Glyph } from './glyphs'
 import { useDismiss } from './hooks'
@@ -68,7 +67,7 @@ export function FilterBar(): ReactElement {
           if (count === 0 && !filters.chips[chip.id]) return null
           return (
             <button key={chip.id} type="button" className="chip" aria-pressed={filters.chips[chip.id]} disabled={count === 0} onClick={() => toggleChip(chip.id)}>
-              <span className="chip-dot" style={{ background: KIND_COLOR[chip.kinds[0]] }} aria-hidden="true" />
+              <span className="chip-dot" style={{ background: `var(--k-${chip.kinds[0]})` }} aria-hidden="true" />
               {chip.label}
               <span className="count">{count}</span>
             </button>

@@ -136,6 +136,7 @@ What differs from the desktop app:
 - Reopening a panel with the same instance id shows the same panel and session again. A second panel on the same log reuses its parsed copy, also when the panel belongs to another conversation.
 - The page stops drawing while the panel is hidden, caps the scene's pixel ratio at 1.5 and playback at 30 frames per second, and lists the steps instead of drawing them when WebGL is unavailable.
 - **Pull request** works in a panel too, through the `gh` you are signed in with on this computer. The local clone choices are the same ones **Choose repository…** offers. A pull request is not restored when a panel's page reloads or the panel is reopened; open it again. The canvas actions listed above don't open pull requests.
+- **Theme** (Display settings) follows your system until you choose, and the choice lasts for that launch only: a panel is served from a random local port and browser storage is kept per port, so the next launch starts from System again. The desktop app remembers it.
 
 ### Resource limits across conversations
 
@@ -175,6 +176,7 @@ A file linked to a step means the log **named that path**; it doesn't establish 
 - **Architecture.** A static analysis of a repository drawn as a 2.5D paper map: imports, IPC channels, HTTP routes matched to the requests that call them, data and external services, and what Dockerfiles, Compose files and CI workflows build and run. Entry points and findings (import cycles, layer breaks, imports of files that are not there, large files, parts no test imports, files nothing imports, requests no route serves) come with the lines that back them. On crowded maps, **Folders** folds related parts into districts, hub badges mark parts many others depend on, and large connection sets stay hidden until you point at a part or choose **Show all**.
 - **Pull requests.** Pin a GitHub pull request at one base and head commit and read it in Final changes and Architecture: a change brief from GitHub's file list, a heuristic reading route, and GitHub's own review threads, discussion comments and review summaries with who wrote them and whether each is open, resolved or outdated, pinned to the files and lines they belong to. Links in a discussion comment to a changed file are shown on that file as mentions, with their resolution marked unknown. Read-only; see [Review a GitHub pull request](#review-a-github-pull-request).
 - **Paper materials.** Directory lanes are stepped cardstock platforms; the review board has paper grain, fluted cardboard edges, offset paper shadows and die-cut cutouts with small fixed tilts seeded by path, so every render is identical. Heights and tilts are decoration and encode nothing.
+- **Light and dark.** Warm ivory and ink by day, warm charcoal and copper by night, with terracotta and copper as the only action colour and the paper itself staying ivory in both. **Display settings** (the sliders button in the top bar) → **Theme** offers System (the default, which follows your operating system), Light and Dark. Switching repaints the page, the timeline and the 3D scene in place, so the open session or pull request, the playhead and the selection stay where they were. The desktop app remembers the choice; a Copilot canvas does so for that launch only. See [DESIGN.md](DESIGN.md#themes).
 
 ## Keyboard
 
@@ -233,18 +235,21 @@ npm test
 npm run e2e
 ```
 
-The e2e suite builds and launches the real Electron app, then exercises playback, search, filters, evidence, the story dialogue, the review board, Git comparisons, Architecture, read-only behavior, layout sizes and renderer boundaries. It uses committed synthetic data and throw-away repositories; it does not read a real Copilot log.
+The e2e suite builds and launches the real Electron app, then exercises playback, search, filters, evidence, the story dialogue, the review board, Git comparisons, Architecture, read-only behavior, the Light, Dark and System themes, layout sizes and renderer boundaries. It uses committed synthetic data and throw-away repositories; it does not read a real Copilot log.
+
+`tests/theme.test.ts` guards the two themes: the canvas and 3D palette in `src/renderer/src/scene/theme.ts` must equal the CSS tokens in `base.css`, text, focus rings and field edges must keep their contrast floors on every surface (chip text as painted on the timeline), and no purple may come back.
 
 The pull request tests (`tests/pr-*.test.ts`, `tests/github.test.ts`) use only invented data, labelled as such in `tests/prFixtures.ts` and `tests/pr-mentions.test.ts`: the repository is `acme-synthetic/widgets`, and no real review comment is reproduced. They cover pagination, a capped 3,000-file list, a pull request that moves while it is being read, outdated and other-revision anchors, reply chains, the Copilot, bot and human distinctions, links in discussion comments to changed files (including links that must stay unplaced), and a pull request whose head lives in a fork (every read goes through the base repository, and a fixture that cannot serve it fails explicitly). `tests/fixtures/fake-gh.mjs` is a stand-in `gh` that records what it is asked, so `tests/github.test.ts` can assert that nothing but read-only requests is ever sent. `tests/pr-live.test.ts` reads real public pull requests and is skipped unless `TRACE_LIVE_GITHUB=1` is set; it needs a signed-in `gh` and is read-only as well. Its checks include a scanner comment on one pull request (whose two file links must be found as mentions) and a fork pull request on a public repository (whose head files must load).
 
 Regenerate the screenshots and the tour from the real app on the fictional demo. Both build first, point session discovery at an empty temporary folder, and check the window text for the home directory and user name before every capture:
 
 ```sh
-npm run screenshots   # docs/screenshots/*.png
-npm run record:tour   # docs/media/trace-tour.mp4 and trace-tour-preview.gif
+npm run screenshots   # docs/screenshots/*.png, light theme
+npm run record:tour   # docs/media/trace-tour.mp4 and trace-tour-preview.gif, light theme
+node scripts/media.mjs screenshots --theme dark --out /tmp/trace-dark   # the same shots in the dark theme (build first with npx electron-vite build)
 ```
 
-The tour needs ffmpeg with libx264 (set `FFMPEG` to its path if it is not on `PATH`).
+The tour needs ffmpeg with libx264 (set `FFMPEG` to its path if it is not on `PATH`). The script emulates the system appearance, so the app's own Theme setting stays on System and the result does not depend on your computer.
 
 Benchmark the streaming importer with a local log:
 

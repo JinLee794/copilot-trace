@@ -94,20 +94,20 @@ export function ExtBadge({ ext }: { ext?: string }): ReactElement {
   )
 }
 
-/** The TRACE mark: an original flat goggles-faced head, the same character that flies through the scene. */
+/** The TRACE mark: an original flat goggles-faced head, the same character that flies through the scene. Its own ivory edge and plate make it read on either theme. */
 export function HeadMark({ size = 28 }: { size?: number }): ReactElement {
   return (
     <svg className="head-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <circle cx="16" cy="3.6" r="1.8" fill="#f2b84b" />
-      <path d="M16 5.4V8" stroke="#8f86ee" strokeWidth="1.6" strokeLinecap="round" />
-      <rect x="0.8" y="14" width="4.4" height="7.4" rx="2.2" fill="#8f86ee" />
-      <rect x="26.8" y="14" width="4.4" height="7.4" rx="2.2" fill="#8f86ee" />
-      <rect x="3.5" y="7.5" width="25" height="19.5" rx="9.5" fill="#2a2f45" stroke="#f6efdf" strokeWidth="1.2" />
-      <rect x="7" y="11" width="18" height="12.5" rx="6.2" fill="#f6efdf" />
-      <circle cx="12.2" cy="17" r="2.5" fill="#2a2f45" />
-      <circle cx="19.8" cy="17" r="2.5" fill="#2a2f45" />
-      <circle cx="12.9" cy="16.2" r="0.8" fill="#f6efdf" />
-      <circle cx="20.5" cy="16.2" r="0.8" fill="#f6efdf" />
+      <circle cx="16" cy="3.6" r="1.8" fill="#efc25b" />
+      <path d="M16 5.4V8" stroke="#4f82bd" strokeWidth="1.6" strokeLinecap="round" />
+      <rect x="0.8" y="14" width="4.4" height="7.4" rx="2.2" fill="#4f82bd" />
+      <rect x="26.8" y="14" width="4.4" height="7.4" rx="2.2" fill="#4f82bd" />
+      <rect x="3.5" y="7.5" width="25" height="19.5" rx="9.5" fill="#2f2923" stroke="#faf6ea" strokeWidth="1.2" />
+      <rect x="7" y="11" width="18" height="12.5" rx="6.2" fill="#faf6ea" />
+      <circle cx="12.2" cy="17" r="2.5" fill="#2f2923" />
+      <circle cx="19.8" cy="17" r="2.5" fill="#2f2923" />
+      <circle cx="12.9" cy="16.2" r="0.8" fill="#faf6ea" />
+      <circle cx="20.5" cy="16.2" r="0.8" fill="#faf6ea" />
     </svg>
   )
 }

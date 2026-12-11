@@ -9,6 +9,9 @@ import type { ChangeSet, RepoInfo } from '@core/gitTypes'
 import type { PrDetail, PrOpened, PrRevisionCheck, PrStream, PrThread, PrNote } from '@core/pr'
 import { DEFAULT_PR_FILTERS, type PrFilters } from '@core/prFeedback'
 import type { ParsedSession } from '@core/types'
+import type { Scheme } from './scene/theme'
+import { loadTheme, resolveScheme, type ThemeSetting } from './themeSetting'
+import { systemPrefersDark } from './applyTheme'
 
 export type Tab = 'process' | 'changes' | 'map'
 export type CameraMode = 'overview' | 'follow' | 'inspect'
@@ -181,6 +184,9 @@ export interface TraceState {
   leftTab: LeftTab
   filters: FilterState
   motion: MotionSetting
+  /** The colour theme the user chose; `scheme` is what is showing now (System follows the operating system). */
+  theme: ThemeSetting
+  scheme: Scheme
   dialoguePause: DialoguePause
   perfHud: boolean
   evidenceOpen: boolean
@@ -203,39 +209,44 @@ export interface TraceState {
   announce: string
 }
 
-export const useTrace = create<TraceState>(() => ({
-  session: null,
-  handle: null,
-  repoHint: false,
-  load: { status: 'idle' },
-  sessions: null,
-  sessionsError: null,
+export const useTrace = create<TraceState>(() => {
+  const theme = loadTheme()
+  return {
+    session: null,
+    handle: null,
+    repoHint: false,
+    load: { status: 'idle' },
+    sessions: null,
+    sessionsError: null,
 
-  tab: 'process',
-  centerView: 'scene',
-  cameraMode: 'overview',
-  leftTab: 'files',
-  filters: defaultFilters(),
-  motion: 'system',
-  dialoguePause: 'follow',
-  perfHud: false,
-  evidenceOpen: true,
-  dialog: null,
+    tab: 'process',
+    centerView: 'scene',
+    cameraMode: 'overview',
+    leftTab: 'files',
+    filters: defaultFilters(),
+    motion: 'system',
+    theme,
+    scheme: resolveScheme(theme, systemPrefersDark()),
+    dialoguePause: 'follow',
+    perfHud: false,
+    evidenceOpen: true,
+    dialog: null,
 
-  selected: null,
-  evidenceStep: null,
-  pos: 0,
-  playing: false,
-  speed: 1,
+    selected: null,
+    evidenceStep: null,
+    pos: 0,
+    playing: false,
+    speed: 1,
 
-  changes: emptyChanges(),
-  changesQuery: '',
-  archMap: emptyMap(),
-  reviewPick: null,
-  reviewCenter: 'board',
-  pr: emptyPr(),
-  announce: ''
-}))
+    changes: emptyChanges(),
+    changesQuery: '',
+    archMap: emptyMap(),
+    reviewPick: null,
+    reviewCenter: 'board',
+    pr: emptyPr(),
+    announce: ''
+  }
+})
 
 export const getState = (): TraceState => useTrace.getState()
 export const setState = (patch: Partial<TraceState>): void => useTrace.setState(patch)

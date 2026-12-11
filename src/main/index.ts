@@ -1,4 +1,4 @@
-import { app, BrowserWindow, session, shell } from 'electron'
+import { app, BrowserWindow, nativeTheme, session, shell } from 'electron'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { externalLink } from './github'
@@ -18,7 +18,8 @@ function createWindow(): BrowserWindow {
     minHeight: 620,
     show: false,
     title: 'TRACE',
-    backgroundColor: '#0f1426',
+    // The desk colour of the operating system's current theme, for the moment before the page has painted. The page itself follows the saved setting.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151210' : '#ece8e0',
     ...(mac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 14 } } : {}),
     webPreferences: {
       preload: join(here, '../preload/index.cjs'),

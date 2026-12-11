@@ -1,8 +1,6 @@
-/* The centre stage: ivory paper, the parallax backdrop, the diorama's HTML overlays and the controls floating over it. */
+/* The centre stage: warm paper in both themes, the parallax backdrop, the diorama's HTML overlays and the controls floating over it. */
 
 .stage {
-  --st-text: var(--charcoal);
-  --st-muted: #4a4f6b;
   --cam-x: 0;
   position: relative;
   margin: 10px;
@@ -10,32 +8,99 @@
   overflow: hidden;
   isolation: isolate;
   container: stage / inline-size;
-  background-color: var(--ivory);
+  background-color: var(--stage);
   /* A faint paper grain, so the sheet reads as card stock and not a flat fill. */
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.25 0 0 0 0 0.22 0 0 0 0 0.15 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-image: var(--grain);
   box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.05),
-    0 18px 40px rgba(4, 7, 18, 0.4);
+    0 0 0 1px var(--line-soft),
+    0 18px 40px var(--cast-soft);
+
+  /* Lane beds: the paper each lane stands on (top face, riser) and the ink on its tab. scene/theme.ts keeps the same values. */
+  --lane-sand-top: light-dark(#ebe2cd, #4c4232);
+  --lane-sand-riser: light-dark(#d5c8a8, #3a3122);
+  --lane-sand-ink: light-dark(#5f5132, #e0d3b7);
+  --lane-clay-top: light-dark(#f7d0be, #633c2e);
+  --lane-clay-riser: light-dark(#e4ac93, #4b2c21);
+  --lane-clay-ink: light-dark(#6f341f, #f3d0b9);
+  --lane-denim-top: light-dark(#c5d8ed, #3a4f65);
+  --lane-denim-riser: light-dark(#9ab8d7, #283a4c);
+  --lane-denim-ink: light-dark(#274367, #c9daeb);
+  --lane-sage-top: light-dark(#c6dfca, #39553f);
+  --lane-sage-riser: light-dark(#9dc3a3, #263f2b);
+  --lane-sage-ink: light-dark(#37593e, #c6dfca);
 }
 
 .stage[data-view='list'] {
-  --st-text: var(--text);
-  --st-muted: var(--muted);
-  background: var(--ink-2);
+  background: var(--panel);
 }
 
 .stage[data-view='list'] .backdrop {
   display: none;
 }
 
-/* Backdrop: three paper layers that drift slower than the scene. */
+/* Backdrop: three paper layers that drift slower than the scene. The fills are classes so both themes reach them. */
 
 .backdrop {
+  --bd-cloud-shade: light-dark(#e6dcc2, #3a332c);
+  --bd-cloud-top: light-dark(#fffaf0, #46403a);
+  --bd-far-shade: light-dark(#c9d3de, #2f3a46);
+  --bd-far-top: light-dark(#dbe2ea, #36424f);
+  --bd-near-shade: light-dark(#aecdb2, #34493a);
+  --bd-near-top: light-dark(#c8dfc9, #3d5444);
+  --bd-pine-shade: light-dark(#9dc3a2, #223a29);
+  --bd-pine-trunk: light-dark(#b59a6b, #6a5638);
+  --bd-pine-1: light-dark(#6fa77c, #2f5a3d);
+  --bd-pine-2: light-dark(#7fb58b, #356445);
+  --bd-pine-3: light-dark(#8fc49a, #3b6e4c);
   position: absolute;
   inset: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+}
+
+.bd-cloud-shade {
+  fill: var(--bd-cloud-shade);
+}
+
+.bd-cloud-top {
+  fill: var(--bd-cloud-top);
+}
+
+.bd-far-shade {
+  fill: var(--bd-far-shade);
+}
+
+.bd-far-top {
+  fill: var(--bd-far-top);
+}
+
+.bd-near-shade {
+  fill: var(--bd-near-shade);
+}
+
+.bd-near-top {
+  fill: var(--bd-near-top);
+}
+
+.bd-pine-shade {
+  fill: var(--bd-pine-shade);
+}
+
+.bd-pine-trunk {
+  fill: var(--bd-pine-trunk);
+}
+
+.bd-pine-1 {
+  fill: var(--bd-pine-1);
+}
+
+.bd-pine-2 {
+  fill: var(--bd-pine-2);
+}
+
+.bd-pine-3 {
+  fill: var(--bd-pine-3);
 }
 
 .bd-layer {
@@ -91,11 +156,11 @@
   height: 22px;
   margin-top: -22px;
   padding: 0 8px 0 10px;
-  border: 1.5px solid var(--tab-edge, #8f86ee);
+  border: 1.5px solid var(--tab-edge, var(--lane-sand-riser));
   border-bottom: 0;
   border-radius: 8px 8px 0 0;
-  background: var(--tab-top, #d9d5ff);
-  color: var(--tab-ink, #2a2f45);
+  background: var(--tab-top, var(--lane-sand-top));
+  color: var(--tab-ink, var(--lane-sand-ink));
   white-space: nowrap;
   will-change: transform;
 }
@@ -111,7 +176,7 @@
   height: 15px;
   padding: 0 5px;
   border-radius: 999px;
-  background: rgba(42, 47, 69, 0.14);
+  background: color-mix(in srgb, var(--tab-ink, var(--lane-sand-ink)) 10%, transparent);
   font: 700 10px/1 var(--mono);
 }
 
@@ -125,8 +190,10 @@
   max-width: 260px;
   padding: 7px 10px;
   border-radius: 10px;
-  background: var(--ink-1);
-  box-shadow: var(--shadow-pop);
+  background: var(--raised);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--shadow-pop);
   color: var(--text);
   pointer-events: none;
   will-change: transform;
@@ -166,11 +233,11 @@
   overflow: hidden;
   padding: 3px 10px;
   border-radius: 999px;
-  background: rgba(251, 246, 234, 0.94);
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
   box-shadow:
-    0 1px 0 rgba(42, 47, 69, 0.14),
-    0 3px 10px rgba(42, 47, 69, 0.14);
-  color: var(--charcoal);
+    0 1px 0 var(--cast-soft),
+    0 3px 10px var(--cast-soft);
+  color: var(--paper-ink);
   font-size: 11.5px;
   font-weight: 600;
   text-overflow: ellipsis;
@@ -178,11 +245,13 @@
 }
 
 .crumbs li[data-current] {
-  background: var(--lavender);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .crumbs li[data-asking] {
-  background: var(--amber);
+  background: var(--flag);
+  color: var(--paper-ink);
 }
 
 /* Controls over the stage */
@@ -208,8 +277,10 @@
   gap: 2px;
   padding: 3px;
   border-radius: 999px;
-  background: rgba(21, 27, 51, 0.94);
-  box-shadow: 0 4px 16px rgba(4, 7, 18, 0.3);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  box-shadow:
+    0 0 0 1px var(--line-soft),
+    0 4px 16px var(--cast-soft);
 }
 
 .mode-control button {
@@ -229,8 +300,8 @@
 }
 
 .mode-control button[aria-pressed='true'] {
-  background: var(--lavender);
-  color: var(--ink-1);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .stage-title {
@@ -239,7 +310,7 @@
   right: 390px;
   left: 16px;
   z-index: 4;
-  color: var(--st-text);
+  color: var(--text);
   pointer-events: none;
 }
 
@@ -252,7 +323,7 @@
 }
 
 .stage-title p {
-  color: var(--st-muted);
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -267,15 +338,16 @@
   height: 32px;
   padding: 0 14px;
   border-radius: 999px;
-  background: var(--charcoal);
-  box-shadow: 0 6px 18px rgba(42, 47, 69, 0.4);
-  color: var(--paper);
+  background: var(--text);
+  box-shadow: 0 6px 18px var(--cast);
+  color: var(--desk);
   font-weight: 650;
   transform: translateX(-50%);
 }
 
 .find-copilot:hover {
-  background: #3a4060;
+  background: var(--accent-deep);
+  color: var(--on-accent);
 }
 
 .stage[data-mode='inspect'][data-head-off='true'] .find-copilot {
@@ -292,7 +364,8 @@
   gap: 2px 14px;
   padding: 8px 11px;
   border-radius: 10px;
-  background: rgba(21, 27, 51, 0.94);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  box-shadow: 0 0 0 1px var(--line-soft);
   color: var(--text);
   font: 11px/1.5 var(--mono);
   font-variant-numeric: tabular-nums;
@@ -339,7 +412,7 @@
   justify-items: center;
   gap: 10px;
   padding: 56px 28px 28px;
-  color: var(--st-text);
+  color: var(--text);
   text-align: center;
   pointer-events: none;
 }
@@ -355,7 +428,7 @@
 
 .empty-state p {
   max-width: 46ch;
-  color: var(--st-muted);
+  color: var(--muted);
   line-height: 1.55;
 }
 
@@ -364,21 +437,17 @@
   margin-top: 4px;
 }
 
+/* The one action on an empty sheet is an ink-on-paper button: dark in light mode, light in dark mode. */
 .empty-state .button {
-  border-color: var(--charcoal);
-  background: var(--charcoal);
-  color: var(--paper);
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--desk);
 }
 
 .empty-state .button:hover:not(:disabled) {
-  border-color: #3a4060;
-  background: #3a4060;
-}
-
-.stage[data-view='list'] .empty-state .button {
-  border-color: color-mix(in srgb, var(--lavender) 42%, var(--line));
-  background: color-mix(in srgb, var(--lavender) 15%, var(--ink-3));
-  color: var(--text);
+  border-color: var(--accent-deep);
+  background: var(--accent-deep);
+  color: var(--on-accent);
 }
 
 .overlay {
@@ -387,7 +456,7 @@
   z-index: 8;
   display: grid;
   place-items: center;
-  background: rgba(15, 20, 38, 0.55);
+  background: var(--scrim);
 }
 
 .overlay-card {
@@ -396,7 +465,7 @@
   width: min(360px, calc(100% - 48px));
   padding: 18px 20px;
   border-radius: var(--radius-lg);
-  background: var(--ink-2);
+  background: var(--panel);
   box-shadow: var(--shadow-pop);
   color: var(--text);
 }
@@ -415,7 +484,7 @@
 .progress {
   height: 6px;
   border-radius: 999px;
-  background: var(--ink-4);
+  background: var(--selected);
   overflow: hidden;
 }
 
@@ -423,7 +492,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--lavender);
+  background: var(--accent);
 }
 
 .progress[data-indeterminate] > span {
@@ -457,16 +526,16 @@
   gap: 10px;
   max-width: min(560px, calc(100% - 32px));
   padding: 10px 14px;
-  border: 1px solid rgba(239, 122, 107, 0.55);
+  border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent);
   border-radius: 12px;
-  background: var(--ink-2);
+  background: var(--panel);
   box-shadow: var(--shadow-pop);
   color: var(--text);
   transform: translateX(-50%);
 }
 
 .overlay-banner .glyph {
-  color: var(--coral);
+  color: var(--danger);
 }
 
 .overlay-banner p {

@@ -76,10 +76,10 @@ function PersonCutout(): ReactElement {
     <svg className="dlg-art" viewBox="0 0 100 120" aria-hidden="true" focusable="false">
       <rect x="35" y="86" width="8" height="34" rx="2" fill="#c9a36b" />
       <rect x="35" y="86" width="3" height="34" rx="1.5" fill="#dcbd88" />
-      <path d={head} transform="translate(4 5)" fill="rgba(11,15,30,0.28)" />
-      <path d={head} fill="#2a2f45" stroke="#fffdf8" strokeWidth="5" strokeLinejoin="round" paintOrder="stroke" />
-      <path d="M14 40C16 25 27 15 41 14" fill="none" stroke="#3a4060" strokeWidth="2.4" strokeLinecap="round" />
-      <g className="dlg-ticks" stroke="#2a2f45" strokeWidth="2.6" strokeLinecap="round" fill="none">
+      <path d={head} transform="translate(4 5)" fill="rgba(43,34,26,0.28)" />
+      <path d={head} fill="#2f2923" stroke="#fffdf8" strokeWidth="5" strokeLinejoin="round" paintOrder="stroke" />
+      <path d="M14 40C16 25 27 15 41 14" fill="none" stroke="#4a4038" strokeWidth="2.4" strokeLinecap="round" />
+      <g className="dlg-ticks" stroke="#2f2923" strokeWidth="2.6" strokeLinecap="round" fill="none">
         <path d="M86 56l7-3" />
         <path d="M87 63h8" />
         <path d="M86 70l7 3" />
@@ -95,7 +95,7 @@ function CopilotCutout(): ReactElement {
       <svg viewBox="0 0 100 120" focusable="false">
         <rect x="46" y="70" width="8" height="50" rx="2" fill="#c9a36b" />
         <rect x="46" y="70" width="3" height="50" rx="1.5" fill="#dcbd88" />
-        <circle cx="54" cy="46" r="36" fill="rgba(11,15,30,0.28)" />
+        <circle cx="54" cy="46" r="36" fill="rgba(43,34,26,0.28)" />
         <circle cx="50" cy="42" r="36" fill="#fffdf8" />
       </svg>
       <span className="dlg-art-face">

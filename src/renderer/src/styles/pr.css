@@ -24,13 +24,13 @@
 }
 
 .pr-open:hover {
-  background: var(--ink-3);
+  background: var(--raised);
   color: var(--text);
 }
 
 .pr-open[data-open] {
-  border-color: color-mix(in srgb, var(--lavender) 45%, var(--line));
-  background: color-mix(in srgb, var(--lavender) 13%, var(--ink-2));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 13%, var(--panel));
   color: var(--text);
 }
 
@@ -66,9 +66,9 @@
   width: 100%;
   min-height: 34px;
   padding: 0 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius);
-  background: var(--ink-2);
+  background: var(--panel);
   color: var(--text);
   font: 12.5px var(--mono);
 }
@@ -78,11 +78,11 @@
 }
 
 .pr-input:hover {
-  border-color: color-mix(in srgb, var(--lavender-deep) 60%, var(--line));
+  border-color: color-mix(in srgb, var(--accent-deep) 60%, var(--field-edge));
 }
 
 .pr-input[aria-invalid='true'] {
-  border-color: rgba(239, 122, 107, 0.65);
+  border-color: color-mix(in srgb, var(--danger) 65%, transparent);
 }
 
 .pr-parse {
@@ -97,7 +97,7 @@
 }
 
 .pr-parse[data-state='bad'] {
-  color: #ffbcb2;
+  color: var(--danger);
 }
 
 .pr-clone {
@@ -128,11 +128,13 @@
 /* The banner: a pinned GitHub revision, said plainly on every view that shows one */
 
 .pr-banner {
-  --bn: var(--lavender);
+  --bn: var(--accent);
+  /* Text on the banner's own tint steps its hue toward the ink so it holds 4.5:1 in both themes. */
+  --bn-ink: color-mix(in srgb, var(--bn) 80%, var(--text));
   display: grid;
   flex-shrink: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--bn) 38%, var(--line-soft));
-  background: color-mix(in srgb, var(--bn) 7%, var(--ink-1));
+  background: color-mix(in srgb, var(--bn) 7%, var(--desk));
 }
 
 .pr-banner[data-state='moved'] {
@@ -140,7 +142,7 @@
 }
 
 .pr-banner[data-state='released'] {
-  --bn: var(--coral);
+  --bn: var(--danger);
 }
 
 .pr-banner-row {
@@ -157,7 +159,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: 7px;
-  color: var(--bn);
+  color: var(--bn-ink);
   font-weight: 650;
 }
 
@@ -212,11 +214,11 @@
 }
 
 .pr-banner-chip[data-state='merged'] {
-  color: var(--lavender);
+  color: color-mix(in srgb, var(--accent) 80%, var(--text));
 }
 
 .pr-banner-chip[data-state='closed'] {
-  color: var(--coral);
+  color: var(--danger);
 }
 
 .pr-banner-actions {
@@ -235,6 +237,7 @@
 
 .pr-banner-actions .pr-link {
   margin-right: 4px;
+  color: var(--bn-ink);
 }
 
 .pr-banner-notice {
@@ -258,8 +261,8 @@
 }
 
 .pr-banner-notice[data-tone='warn'] {
-  background: rgba(242, 184, 75, 0.09);
-  color: #f6d58f;
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  color: color-mix(in srgb, var(--amber) 80%, var(--text));
 }
 
 .pr-banner-notice[data-tone='warn'] .glyph {
@@ -267,7 +270,7 @@
 }
 
 .pr-banner-notice[data-tone='warn'] code {
-  color: #fff1cf;
+  color: var(--text);
 }
 
 .pr-banner-notice .button {
@@ -319,11 +322,11 @@
 }
 
 .pr-actor[data-kind='copilot'] {
-  --pk: var(--lavender);
+  --pk: var(--accent);
 }
 
 .pr-actor[data-kind='bot'] {
-  --pk: var(--cornflower);
+  --pk: var(--denim);
 }
 
 .pr-actor[data-kind='human'] {
@@ -345,7 +348,7 @@
   padding: 0 6px;
   border: 1px solid color-mix(in srgb, var(--pk) 55%, transparent);
   border-radius: 999px;
-  color: var(--pk);
+  color: color-mix(in srgb, var(--pk) 80%, var(--text));
   font: 700 9px/1 var(--mono);
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -382,7 +385,7 @@
 }
 
 .pr-state[data-state='open'] .glyph {
-  color: var(--cornflower);
+  color: var(--denim);
 }
 
 .pr-state[data-state='resolved'] {
@@ -398,7 +401,7 @@
 }
 
 .pr-state[data-state='mention'] .glyph {
-  color: var(--cornflower);
+  color: var(--denim);
 }
 
 .pr-state[data-state='unknown'] {
@@ -432,7 +435,8 @@
 }
 
 /* Pins. Shape tells the author kind (a glyph here, a diamond, square or circle on the board), a solid fill means a thread
-   is open, a hollow one that all are resolved, and a dashed edge that none has a line on this revision. */
+   is open, a hollow one that all are resolved, and a dashed edge that none has a line on this revision. The edge and
+   fill carry the author's hue; the number steps toward the ink so it holds 4.5:1 on that fill in both themes. */
 
 .pr-pin {
   --pk: var(--text);
@@ -446,18 +450,18 @@
   padding: 0 5px;
   border: 1.5px solid var(--pk);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--pk) 24%, var(--ink-2));
-  color: var(--pk);
+  background: color-mix(in srgb, var(--pk) 24%, var(--panel));
+  color: color-mix(in srgb, var(--pk) 70%, var(--text));
   font: 700 10px/1 var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
 .pr-pin[data-kind='copilot'] {
-  --pk: var(--lavender);
+  --pk: var(--accent);
 }
 
 .pr-pin[data-kind='bot'] {
-  --pk: var(--cornflower);
+  --pk: var(--denim);
 }
 
 .pr-pin[data-kind='human'] {
@@ -520,28 +524,29 @@
   align-items: center;
   justify-content: center;
   width: 34px;
-  background: var(--ink-1);
+  background: var(--desk);
 }
 
 .diff-hunk .diff-gutter {
-  background: color-mix(in srgb, var(--cornflower) 12%, var(--ink-1));
+  background: color-mix(in srgb, var(--denim) 12%, var(--desk));
 }
 
 .diff-pin {
   min-width: 26px;
   height: 16px;
   padding: 0 4px;
-  background-color: color-mix(in srgb, var(--pk) 24%, var(--ink-1));
+  background-color: color-mix(in srgb, var(--pk) 24%, var(--desk));
   cursor: pointer;
   transition: background-color 0.12s;
 }
 
 .diff-pin[data-state='resolved'] {
-  background-color: var(--ink-1);
+  background-color: var(--desk);
 }
 
 .diff-pin:hover {
-  background-color: color-mix(in srgb, var(--pk) 42%, var(--ink-1));
+  background-color: color-mix(in srgb, var(--pk) 42%, var(--desk));
+  color: var(--text);
 }
 
 .diff-pin[aria-current='true'] {
@@ -550,61 +555,80 @@
 
 /* The line a chosen thread is written on, marked in the gutter and tinted across the row, over the add or delete colour */
 .diff-row[data-focus] {
-  background-image: linear-gradient(rgba(185, 180, 245, 0.16), rgba(185, 180, 245, 0.16));
+  background-image: linear-gradient(color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 16%, transparent));
 }
 
 .diff-row[data-focus] .diff-gutter {
-  box-shadow: inset 3px 0 0 var(--lavender);
+  background: color-mix(in srgb, var(--accent) 28%, var(--desk));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+/* The extra tint takes a little contrast from the add and delete colours, so the line number and the mark step toward the ink. */
+.diff-row[data-focus] .diff-no {
+  color: var(--text);
+}
+
+.diff-row[data-focus].diff-add .diff-mark {
+  color: color-mix(in srgb, var(--good) 70%, var(--text));
+}
+
+.diff-row[data-focus].diff-del .diff-mark {
+  color: color-mix(in srgb, var(--danger) 70%, var(--text));
 }
 
 .pr-line-note {
   flex-shrink: 0;
   padding: 7px 14px;
   border-top: 1px solid var(--line-soft);
-  background: rgba(242, 184, 75, 0.09);
-  color: #f6d58f;
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  color: color-mix(in srgb, var(--amber) 80%, var(--text));
   font-size: 11.5px;
   line-height: 1.5;
 }
 
-/* Pins on the paper board */
+/* Pins on the paper board. They are printed stickers, so their inks and the light stock they sit on do not change with the theme. */
+
+.rc-pin,
+.lg-pin {
+  --pc: #665c52;
+  --pin-face: #fffdf7;
+}
+
+:is(.rc-pin, .lg-pin)[data-kind='copilot'] {
+  --pc: #b24a22;
+}
+
+:is(.rc-pin, .lg-pin)[data-kind='bot'] {
+  --pc: #3f70ad;
+}
+
+:is(.rc-pin, .lg-pin)[data-kind='human'] {
+  --pc: #3f7f4f;
+}
+
+:is(.rc-pin, .lg-pin)[data-kind='unknown'] {
+  --pc: #797065;
+}
 
 .rc-pin {
-  --pc: #4a4f6b;
   pointer-events: none;
-}
-
-.rc-pin[data-kind='copilot'] {
-  --pc: #6a5ee0;
-}
-
-.rc-pin[data-kind='bot'] {
-  --pc: #3b6fd0;
-}
-
-.rc-pin[data-kind='human'] {
-  --pc: #3d8a58;
-}
-
-.rc-pin[data-kind='unknown'] {
-  --pc: #7a7f99;
 }
 
 .rc-pin :is(polygon, rect, circle) {
   fill: var(--pc);
-  stroke: var(--ivory);
+  stroke: var(--pin-face);
   stroke-width: 1.4;
   stroke-linejoin: round;
 }
 
 .rc-pin text {
-  fill: var(--ivory);
+  fill: var(--pin-face);
   font-family: var(--mono);
   font-weight: 800;
 }
 
 .rc-pin[data-state='resolved'] :is(polygon, rect, circle) {
-  fill: var(--ivory);
+  fill: var(--pin-face);
   stroke: var(--pc);
   stroke-width: 1.6;
 }
@@ -614,7 +638,7 @@
 }
 
 .rc-pin[data-stale] :is(polygon, rect, circle) {
-  fill: color-mix(in srgb, var(--pc) 26%, var(--ivory));
+  fill: color-mix(in srgb, var(--pc) 26%, var(--pin-face));
   stroke: var(--pc);
   stroke-width: 1.6;
   stroke-dasharray: 2.4 1.6;
@@ -625,7 +649,6 @@
 }
 
 .lg-pin {
-  --pc: #4a4f6b;
   display: inline-block;
   flex-shrink: 0;
   width: 11px;
@@ -637,27 +660,21 @@
 }
 
 .lg-pin[data-kind='copilot'] {
-  --pc: #6a5ee0;
   border-radius: 2px;
   transform: rotate(45deg) scale(0.82);
 }
 
 .lg-pin[data-kind='bot'] {
-  --pc: #3b6fd0;
   border-radius: 3px;
 }
 
-.lg-pin[data-kind='human'] {
-  --pc: #3d8a58;
-}
-
 .lg-pin[data-state='resolved'] {
-  background: var(--ivory);
+  background: var(--pin-face);
 }
 
 .lg-pin[data-stale] {
   border-style: dashed;
-  background: color-mix(in srgb, var(--pc) 26%, var(--ivory));
+  background: color-mix(in srgb, var(--pc) 26%, var(--pin-face));
 }
 
 /* The panel: view switch, change brief, feedback list */
@@ -759,7 +776,7 @@
   padding: 8px 10px;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
-  background: var(--ink-1);
+  background: var(--desk);
 }
 
 .pr-description summary {
@@ -825,7 +842,7 @@
   min-height: 180px;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
-  background: var(--ink-1);
+  background: var(--desk);
   overflow: auto;
 }
 
@@ -844,11 +861,11 @@
 }
 
 .pr-row:hover {
-  background: rgba(185, 180, 245, 0.07);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .pr-row[data-active] {
-  background: rgba(185, 180, 245, 0.05);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
 
 .pr-list:focus-visible .pr-row[data-active] {
@@ -856,8 +873,8 @@
 }
 
 .pr-row[data-current] {
-  background: var(--ink-3);
-  box-shadow: inset 0 0 0 1.5px rgba(185, 180, 245, 0.7);
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 .pr-list:focus-visible .pr-row[data-current][data-active] {
@@ -991,17 +1008,17 @@
   padding: 7px 9px;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
-  background: var(--ink-1);
+  background: var(--desk);
   text-align: left;
 }
 
 .pr-file-thread:hover {
-  background: var(--ink-3);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .pr-file-thread[aria-current='true'] {
-  border-color: color-mix(in srgb, var(--lavender) 70%, var(--line));
-  background: var(--ink-3);
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--line));
+  background: var(--selected);
 }
 
 .pr-file-thread-top {
@@ -1086,16 +1103,16 @@
   padding: 8px 10px;
   border: 1px solid var(--line-soft);
   border-radius: 6px;
-  background: var(--ink-1);
+  background: var(--desk);
   color: var(--muted);
   font-size: 12px;
   line-height: 1.55;
 }
 
 .pr-anchor-note[data-stale] {
-  border-color: rgba(242, 184, 75, 0.4);
-  background: rgba(242, 184, 75, 0.08);
-  color: #f3dfaa;
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
+  color: color-mix(in srgb, var(--amber) 80%, var(--text));
 }
 
 .pr-anchor-note .pr-links {
@@ -1115,11 +1132,11 @@
   padding: 8px 10px;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
-  background: var(--ink-1);
+  background: var(--desk);
 }
 
 .pr-comment:not([data-depth='0']) {
-  border-left: 2px solid color-mix(in srgb, var(--lavender) 55%, var(--line));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line-soft));
 }
 
 .pr-comment[data-depth='1'] {
@@ -1171,8 +1188,8 @@
   padding: 8px 10px;
   border: 1px solid var(--line-soft);
   border-radius: 6px;
-  background: var(--ink-0);
-  color: #d4d8ee;
+  background: var(--well);
+  color: var(--text);
   font: 11.5px/1.6 var(--mono);
   overflow: auto;
   overflow-wrap: anywhere;

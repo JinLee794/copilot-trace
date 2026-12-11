@@ -14,7 +14,7 @@ import type { Derived } from '../derived'
 import { stepLabel, STATUS_LABEL } from '../labels'
 import { playhead, scrubTo, seekPos, setSpeed, stepBy, subscribePlayhead, togglePlay } from '../playhead'
 import { cappedDpr } from '../renderPolicy'
-import { FONT, MONO } from '../scene/theme'
+import { CHIP_ALPHA, FONT, MONO, readableOn, rgbToHex, type Scheme } from '../scene/theme'
 import { useTrace } from '../store'
 import { Glyph } from './glyphs'
 
@@ -28,19 +28,20 @@ const MAX_PX_PER_UNIT = 96
 
 const TRACK_INDEX: Record<TrackId, number> = { files: 0, tools: 1, skills: 2, input: 3 }
 
-const CHIP: Record<StepKind, string> = {
-  read: '#7f9cf5',
-  edit: '#b9b4f5',
-  command: '#cdd2ee',
-  search: '#6fb3c9',
-  skill: '#b08fe8',
-  input: '#f2b84b',
-  prompt: '#8fcf99',
-  reply: '#98a0c4',
-  error: '#ef7a6b',
-  quiet: '#3a4470',
-  agent: '#98a0c4',
-  other: '#6d77a8'
+/** The custom property that holds each step kind's colour; chips, lists and the inspector all read the same ones. */
+const KIND_TOKEN: Record<StepKind, string> = {
+  read: '--k-read',
+  edit: '--k-edit',
+  command: '--k-command',
+  search: '--k-search',
+  skill: '--k-skill',
+  input: '--k-input',
+  prompt: '--k-prompt',
+  reply: '--k-reply',
+  error: '--k-error',
+  quiet: '--k-quiet',
+  agent: '--k-agent',
+  other: '--k-other'
 }
 
 interface Theme {
@@ -48,25 +49,46 @@ interface Theme {
   line: string
   muted: string
   text: string
-  lavender: string
+  accent: string
   amber: string
-  coral: string
-  ink: string
+  /** The panel the timeline sits on, which a mark knocked out of an amber or kind-coloured shape shows through to. */
+  surface: string
+  kinds: Record<StepKind, string>
+  /** Text on each kind's chip: white or near-black, whichever reads better on that fill. */
+  kindInk: Record<StepKind, string>
 }
 
+/**
+ * The timeline's colours, resolved to concrete values for the canvas. Tokens hold `light-dark()`, which getComputedStyle returns unresolved for a
+ * custom property, so each one is read as the computed `color` of a throwaway element, which the browser has already resolved for the active theme.
+ */
 function readTheme(el: Element): Theme {
-  const style = getComputedStyle(el)
-  const get = (name: string, fallback: string): string => style.getPropertyValue(name).trim() || fallback
-  return {
-    lane: get('--ink-3', '#1c2442'),
-    line: get('--line', '#2a3358'),
-    muted: get('--muted', '#98a0c4'),
-    text: get('--text', '#e8eaf6'),
-    lavender: get('--lavender', '#b9b4f5'),
-    amber: get('--amber', '#f2b84b'),
-    coral: get('--coral', '#ef7a6b'),
-    ink: get('--ink-1', '#0f1426')
+  const probe = document.createElement('span')
+  probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none'
+  el.appendChild(probe)
+  const color = (token: string): string => {
+    probe.style.color = `var(${token})`
+    return getComputedStyle(probe).color
   }
+  const kinds = {} as Record<StepKind, string>
+  const kindInk = {} as Record<StepKind, string>
+  for (const kind of Object.keys(KIND_TOKEN) as StepKind[]) {
+    kinds[kind] = color(KIND_TOKEN[kind])
+    kindInk[kind] = readableOn(rgbToHex(kinds[kind]) ?? '#808080')
+  }
+  const theme: Theme = {
+    lane: color('--well'),
+    line: color('--line'),
+    muted: color('--muted'),
+    text: color('--text'),
+    accent: color('--accent'),
+    amber: color('--amber'),
+    surface: color('--desk'),
+    kinds,
+    kindInk
+  }
+  probe.remove()
+  return theme
 }
 
 /** A ruler label. The base layer measures them; the top layer draws them so it can step aside for the needle. */
@@ -93,6 +115,8 @@ interface Model {
   /** Auto-scroll is paused until this time so a manual pan or zoom is not undone by the playhead. */
   hold: number
   theme: Theme
+  /** The scheme the theme was read under, so a change of scheme is noticed. */
+  scheme: Scheme
   labels: RulerLabel[]
   base: CanvasRenderingContext2D | null
   top: CanvasRenderingContext2D | null
@@ -167,8 +191,9 @@ function diamond(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: numbe
 function drawChip(ctx: CanvasRenderingContext2D, m: Model, step: TraceStep, x: number, y: number, w: number): void {
   const { theme } = m
   const question = isQuestion(step)
-  const failed = step.status === 'failed'
-  const color = failed ? theme.coral : CHIP[step.kind]
+  const kind = step.status === 'failed' ? 'error' : step.kind
+  const color = theme.kinds[kind]
+  const unfinished = step.status === 'unfinished'
   ctx.beginPath()
   ctx.roundRect(x, y, w, ROW, 5)
   if (step.kind === 'quiet') {
@@ -181,7 +206,7 @@ function drawChip(ctx: CanvasRenderingContext2D, m: Model, step: TraceStep, x: n
     ctx.globalAlpha = 1
     return
   }
-  if (step.status === 'unfinished') {
+  if (unfinished) {
     ctx.setLineDash([4, 3])
     ctx.strokeStyle = color
     ctx.lineWidth = 1.5
@@ -189,16 +214,17 @@ function drawChip(ctx: CanvasRenderingContext2D, m: Model, step: TraceStep, x: n
     ctx.setLineDash([])
   } else {
     ctx.fillStyle = color
-    ctx.globalAlpha = question ? 0.9 : 0.94
+    ctx.globalAlpha = question ? CHIP_ALPHA.question : CHIP_ALPHA.fill
     ctx.fill()
     ctx.globalAlpha = 1
   }
   let textX = x + 6
   if (question) {
+    // A badge knocked out of the chip: its text colour as the shape, its own colour as the mark. An outline chip has no fill to knock out of.
     diamond(ctx, x + 11, y + ROW / 2, 8)
-    ctx.fillStyle = theme.ink
+    ctx.fillStyle = unfinished ? color : theme.kindInk[kind]
     ctx.fill()
-    ctx.fillStyle = theme.amber
+    ctx.fillStyle = unfinished ? theme.surface : color
     ctx.font = `700 11px ${FONT}`
     ctx.textAlign = 'center'
     ctx.fillText('?', x + 11, y + ROW / 2 + 0.5)
@@ -208,7 +234,7 @@ function drawChip(ctx: CanvasRenderingContext2D, m: Model, step: TraceStep, x: n
   const room = Math.floor((w - (textX - x) - 6) / 6.1)
   if (room >= 3) {
     const text = chipText(step)
-    ctx.fillStyle = step.status === 'unfinished' ? color : theme.ink
+    ctx.fillStyle = unfinished ? theme.text : theme.kindInk[kind]
     ctx.font = `600 11px ${FONT}`
     ctx.fillText(text.length > room ? `${text.slice(0, Math.max(1, room - 1))}…` : text, textX, y + ROW / 2 + 0.5)
   }
@@ -290,7 +316,7 @@ function drawBase(m: Model): void {
       if (col === lastCol[t] && r <= lastRank[t]) continue
       lastCol[t] = col
       lastRank[t] = r
-      ctx.fillStyle = step.status === 'failed' ? theme.coral : CHIP[step.kind]
+      ctx.fillStyle = step.status === 'failed' ? theme.kinds.error : theme.kinds[step.kind]
       ctx.fillRect(x, y + 3, Math.max(2, w), ROW - 6)
     } else {
       drawChip(ctx, m, step, x, y, Math.max(2, w - 1.5))
@@ -343,7 +369,7 @@ function drawTop(m: Model): void {
 
   const reach = Math.min(x, right) - (plotLeft - 4)
   if (reach > 0) {
-    ctx.fillStyle = theme.lavender
+    ctx.fillStyle = theme.accent
     ctx.globalAlpha = 0.1
     for (let t = 0; t < TRACKS.length; t++) ctx.fillRect(plotLeft - 4, laneY(t), reach, ROW)
     ctx.globalAlpha = 1
@@ -362,7 +388,7 @@ function drawTop(m: Model): void {
     ctx.stroke()
   }
   if (m.hover >= 0 && m.hover < n && m.hover !== p) outline(m.hover, theme.text, 1)
-  outline(p, theme.lavender, 2)
+  outline(p, theme.accent, 2)
 
   // Ruler labels step aside for the needle instead of printing underneath it.
   ctx.font = `500 10.5px ${MONO}`
@@ -378,7 +404,7 @@ function drawTop(m: Model): void {
   ctx.globalAlpha = 1
 
   const asking = !playhead.playing && isQuestion(step)
-  const color = asking ? theme.amber : theme.lavender
+  const color = asking ? theme.amber : theme.accent
   if (x >= plotLeft - 4 && x <= right + 4) {
     ctx.strokeStyle = color
     ctx.lineWidth = 2
@@ -390,7 +416,7 @@ function drawTop(m: Model): void {
     if (asking) {
       diamond(ctx, x, 9, 8)
       ctx.fill()
-      ctx.fillStyle = theme.ink
+      ctx.fillStyle = theme.surface
       ctx.font = `700 11px ${FONT}`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
@@ -454,7 +480,7 @@ function zoomAnchor(m: Model): number {
   return x >= plotLeft && x <= m.w - PAD ? x : plotLeft + plotWidth(m) / 2
 }
 
-const newModel = (derived: Derived): Model => ({
+const newModel = (derived: Derived, theme: Theme, scheme: Scheme): Model => ({
   derived,
   z: 1,
   x0: 0,
@@ -463,7 +489,8 @@ const newModel = (derived: Derived): Model => ({
   dpr: 1,
   hover: -1,
   hold: 0,
-  theme: { lane: '#1c2442', line: '#2a3358', muted: '#98a0c4', text: '#e8eaf6', lavender: '#b9b4f5', amber: '#f2b84b', coral: '#ef7a6b', ink: '#0f1426' },
+  theme,
+  scheme,
   labels: [],
   base: null,
   top: null,
@@ -481,10 +508,10 @@ function Timeline({ derived }: { derived: Derived }): ReactElement {
   const baseCanvas = useRef<HTMLCanvasElement>(null)
   const topCanvas = useRef<HTMLCanvasElement>(null)
   const model = useRef<Model | null>(null)
-  if (model.current === null) model.current = newModel(derived)
   const drag = useRef<{ id: number; startX: number; moved: boolean } | null>(null)
   const [tip, setTip] = useState<Tip | null>(null)
   const pos = useTrace((s) => s.pos)
+  const scheme = useTrace((s) => s.scheme)
   const length = derived.order.length
   const current = length > 0 ? derived.steps[derived.order[Math.min(pos, length - 1)]] : undefined
 
@@ -492,9 +519,12 @@ function Timeline({ derived }: { derived: Derived }): ReactElement {
     const el = box.current
     const base = baseCanvas.current
     const top = topCanvas.current
-    const m = model.current
-    if (!el || !base || !top || !m) return
-    m.theme = readTheme(el)
+    if (!el || !base || !top) return
+    const theme = readTheme(el)
+    const now = useTrace.getState().scheme
+    const m = (model.current ??= newModel(derived, theme, now))
+    m.theme = theme
+    m.scheme = now
     m.base = base.getContext('2d')
     m.top = top.getContext('2d')
     const resize = (): void => {
@@ -551,6 +581,16 @@ function Timeline({ derived }: { derived: Derived }): ReactElement {
     setTip(null)
     request(m, 1)
   }, [derived])
+
+  // A change of theme repaints in the new colours; the view, the playhead and the data are untouched.
+  useEffect(() => {
+    const el = box.current
+    const m = model.current
+    if (!el || !m || m.scheme === scheme) return
+    m.scheme = scheme
+    m.theme = readTheme(el)
+    request(m, 1)
+  }, [scheme])
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>): void => {
     const m = model.current

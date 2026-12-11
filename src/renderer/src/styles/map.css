@@ -30,7 +30,9 @@
 .chip-toggle,
 .map-trace,
 .map-open {
-  box-shadow: 0 4px 16px rgba(4, 7, 18, 0.22);
+  box-shadow:
+    0 0 0 1px var(--line-soft),
+    0 4px 16px var(--cast-soft);
 }
 
 .map-zoom {
@@ -38,7 +40,7 @@
   gap: 2px;
   padding: 2px;
   border-radius: 999px;
-  background: rgba(21, 27, 51, 0.94);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
 }
 
 .map-zoom .icon-button {
@@ -52,7 +54,7 @@
   height: 32px;
   padding: 0 12px;
   border-radius: var(--radius);
-  background: rgba(21, 27, 51, 0.94);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
@@ -64,7 +66,7 @@
 
 .chip-toggle[aria-pressed='true'] {
   color: var(--text);
-  box-shadow: inset 0 0 0 1px rgba(185, 180, 245, 0.6);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 .map-trace,
@@ -72,7 +74,7 @@
   gap: 8px;
   height: 32px;
   border-color: transparent;
-  background: rgba(21, 27, 51, 0.94);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
   color: var(--text);
 }
 
@@ -81,7 +83,7 @@
   z-index: 2;
   max-width: 96ch;
   padding: 6px 14px 4px;
-  color: var(--st-muted);
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
 }
@@ -113,85 +115,84 @@
 }
 
 .map-slab polygon {
-  fill: var(--slab, rgba(42, 47, 69, 0.06));
-  stroke: var(--slab-line, rgba(42, 47, 69, 0.3));
+  fill: var(--slab, color-mix(in srgb, var(--text) 6%, transparent));
+  stroke: var(--slab-line, color-mix(in srgb, var(--text) 30%, transparent));
   stroke-width: 1;
   stroke-linejoin: round;
 }
 
 .map-slab-title {
-  fill: var(--charcoal);
+  fill: var(--text);
   font-size: calc(12.5px * var(--ts, 1));
   font-weight: 700;
 }
 
 .map-slab-sub {
-  fill: var(--st-muted);
+  fill: var(--muted);
   font-size: calc(10.5px * var(--ts, 1));
   font-weight: 500;
 }
 
+/* A tier is one paper stock: three tones for a block's top, front and side, and one line colour for its slab. */
+[data-tier] {
+  --slab: color-mix(in srgb, var(--tier) 14%, transparent);
+  --slab-line: color-mix(in srgb, var(--tier) 55%, transparent);
+}
+
 [data-tier='interface'] {
-  --top: #e6e3fb;
-  --front: #c9c4f4;
-  --side: #a49cea;
-  --slab: rgba(143, 134, 238, 0.14);
-  --slab-line: rgba(111, 100, 214, 0.5);
+  --top: light-dark(#ffe0cf, #f0c9b8);
+  --front: light-dark(#fec4aa, #e8af96);
+  --side: light-dark(#e79d7b, #d68d6c);
+  --tier: light-dark(#aa5830, #e99169);
 }
 
 [data-tier='bridge'] {
-  --top: #d3defc;
-  --front: #b3c6f8;
-  --side: #8aa5ee;
-  --slab: rgba(127, 156, 245, 0.15);
-  --slab-line: rgba(80, 112, 214, 0.5);
+  --top: light-dark(#dbecfd, #c4d5e6);
+  --front: light-dark(#bbd6f3, #a6c1dd);
+  --side: light-dark(#90b5dc, #80a5cc);
+  --tier: light-dark(#4875a3, #80afe0);
 }
 
 [data-tier='services'] {
-  --top: #dcedde;
-  --front: #bddcc1;
-  --side: #98c09f;
-  --slab: rgba(156, 197, 161, 0.2);
-  --slab-line: rgba(84, 140, 94, 0.5);
+  --top: light-dark(#dcf0df, #c5d9c8);
+  --front: light-dark(#bcdcc2, #a8c7ad);
+  --side: light-dark(#94bd9c, #85ad8c);
+  --tier: light-dark(#4d7f58, #86ba90);
 }
 
 [data-tier='shared'] {
-  --top: #f4ebd0;
-  --front: #e6d8b0;
-  --side: #c9b88a;
-  --slab: rgba(201, 184, 138, 0.2);
-  --slab-line: rgba(150, 128, 70, 0.5);
+  --top: light-dark(#f4e9cc, #ddd2b5);
+  --front: light-dark(#e2d2a6, #cdbd92);
+  --side: light-dark(#c2b07e, #b2a06f);
+  --tier: light-dark(#856f2f, #c0a969);
 }
 
 [data-tier='data'] {
-  --top: #fde8bb;
-  --front: #f6d28d;
-  --side: #dcb35f;
-  --slab: rgba(242, 184, 75, 0.15);
-  --slab-line: rgba(190, 132, 20, 0.5);
+  --top: light-dark(#fce7bc, #e5d0a6);
+  --front: light-dark(#eecf8d, #d8ba79);
+  --side: light-dark(#d1ac5a, #c19c49);
+  --tier: light-dark(#916a00, #cda448);
 }
 
 [data-tier='infra'] {
-  --top: #d8deec;
-  --front: #bcc6dc;
-  --side: #97a4c4;
-  --slab: rgba(151, 164, 196, 0.2);
-  --slab-line: rgba(90, 106, 150, 0.5);
+  --top: light-dark(#e2eaf6, #cbd3df);
+  --front: light-dark(#c6d4e7, #b1bfd1);
+  --side: light-dark(#a0b3cb, #91a3bb);
+  --tier: light-dark(#5e738f, #96adcb);
 }
 
 [data-tier='quality'] {
-  --top: #e8e9f2;
-  --front: #d4d6e6;
-  --side: #b0b3cc;
-  --slab: rgba(176, 179, 204, 0.16);
-  --slab-line: rgba(100, 104, 140, 0.4);
+  --top: light-dark(#eee9e1, #d7d2ca);
+  --front: light-dark(#d8d2c7, #c3bdb2);
+  --side: light-dark(#b8b0a3, #a8a094);
+  --tier: light-dark(#797061, #b3a99a);
 }
 
 /* Blocks */
 
 .map-block {
   cursor: pointer;
-  filter: drop-shadow(0 3px 2px rgba(42, 47, 69, 0.2));
+  filter: drop-shadow(0 3px 2px var(--cast-soft));
   transition: opacity 0.15s;
 }
 
@@ -200,7 +201,7 @@
 }
 
 .face {
-  stroke: rgba(42, 47, 69, 0.45);
+  stroke: color-mix(in srgb, var(--paper-ink) 45%, transparent);
   stroke-width: 1;
   stroke-linejoin: round;
   transition: fill 0.15s;
@@ -226,7 +227,7 @@
 .map-block[data-selected] .face,
 .map-block[data-raised] .face,
 .map-block:focus-visible .face {
-  stroke: var(--indigo-ink);
+  stroke: var(--accent);
   stroke-width: 2.5;
 }
 
@@ -250,7 +251,7 @@
 }
 
 .map-stack .face-side {
-  fill: color-mix(in srgb, var(--side) 88%, var(--charcoal));
+  fill: color-mix(in srgb, var(--side) 88%, var(--paper-ink));
 }
 
 /* The floor under the parts of an open district. */
@@ -268,18 +269,18 @@
 }
 
 .map-floor-label rect {
-  fill: var(--indigo-ink);
+  fill: var(--accent);
 }
 
 .map-floor-label text {
-  fill: var(--ivory);
+  fill: var(--on-accent);
   font-size: calc(10.5px * var(--ts, 1));
   font-weight: 650;
 }
 
 .map-floor-label:hover rect,
 .map-floor-label:focus-visible rect {
-  stroke: var(--ivory);
+  stroke: var(--text);
   stroke-width: 1.5;
 }
 
@@ -287,20 +288,20 @@
   outline: none;
 }
 
-/* The "This session" lens: parts the session edited are lifted in lavender, parts it only read in blue, the rest fade back.
+/* The "This session" lens: parts the session edited are lifted in terracotta, parts it only read in denim, the rest fade back.
    With a pull request open the same lens lifts the parts that hold changed files and fades the rest. */
 .map-block[data-act='edit'] .face-top,
 .map-block[data-act='changed'] .face-top {
-  fill: #b9b4f5;
+  fill: light-dark(#f4b494, #eaa07c);
 }
 
 .map-block[data-act='edit'] .face-front,
 .map-block[data-act='changed'] .face-front {
-  fill: #a29bf0;
+  fill: light-dark(#e98e68, #d98a63);
 }
 
 .map-block[data-act='read'] .face-top {
-  fill: #c5d3fb;
+  fill: light-dark(#c4daf3, #a9c9ea);
 }
 
 .map-block[data-act='none'],
@@ -309,19 +310,19 @@
 }
 
 .map-block[data-fail] .face {
-  stroke: #d1493a;
+  stroke: var(--danger);
   stroke-width: 2.5;
 }
 
 .map-name {
-  fill: var(--charcoal);
+  fill: var(--paper-ink);
   font-size: calc(12px * var(--ts, 1));
   font-weight: 700;
   pointer-events: none;
 }
 
 .map-stat {
-  fill: var(--charcoal);
+  fill: var(--paper-ink);
   font-size: calc(10.5px * var(--ts, 1));
   font-weight: 500;
   pointer-events: none;
@@ -335,97 +336,97 @@
 /* Pins */
 
 .map-pin circle {
-  stroke: var(--charcoal);
+  stroke: var(--paper-ink);
   stroke-width: 1;
 }
 
 .map-pin text {
-  fill: var(--charcoal);
+  fill: var(--paper-ink);
   font-size: 9.5px;
   font-weight: 700;
 }
 
 .map-pin[data-kind='finding'] circle {
-  fill: #f6e3a1;
+  fill: var(--flag);
 }
 
 .map-pin[data-kind='finding'][data-warn] circle {
-  fill: #ef7a6b;
+  fill: var(--flag-warn);
 }
 
 .map-pin[data-kind='entry'] circle {
-  fill: var(--indigo-ink);
-  stroke: var(--ivory);
+  fill: var(--accent);
+  stroke: var(--paper);
 }
 
 .map-pin[data-kind='entry'] path {
-  fill: var(--ivory);
+  fill: var(--on-accent);
 }
 
 .map-pin[data-kind='change'] rect {
-  fill: var(--indigo-ink);
+  fill: var(--accent);
 }
 
 .map-pin[data-kind='change'] text {
-  fill: var(--ivory);
+  fill: var(--on-accent);
 }
 
 /* How many parts depend on a part: the connections the quiet scene leaves out until you point at it. */
 .map-pin[data-kind='hub'] rect {
-  fill: var(--ivory);
-  stroke: var(--charcoal);
+  fill: var(--paper);
+  stroke: var(--paper-ink);
   stroke-width: 1;
 }
 
 .map-pin[data-kind='hub'] text {
-  fill: var(--charcoal);
+  fill: var(--paper-ink);
 }
 
 /* Connections */
 
 .map-edge {
-  --ec: #5b6080;
+  --ec: light-dark(#70685c, #aba498);
   --dash: none;
   cursor: pointer;
   transition: opacity 0.15s;
 }
 
 .map-edge[data-kind='ipc'] {
-  --ec: #4a4390;
+  --ec: light-dark(#893a4c, #e2909c);
   --dash: 8 4;
 }
 
 .map-edge[data-kind='http'] {
-  --ec: #a8650d;
+  --ec: light-dark(#8f5d04, #e4b65c);
   --dash: 8 3 2 3;
 }
 
 .map-edge[data-kind='expose'] {
-  --ec: #2f7a49;
+  --ec: light-dark(#337344, #82cb92);
   --dash: 1 5;
 }
 
 .map-edge[data-kind='socket'] {
-  --ec: #8a3fb8;
+  --ec: light-dark(#147175, #76c7cc);
   --dash: 3 3;
 }
 
 .map-edge[data-kind='data'] {
-  --ec: #b9550f;
+  --ec: light-dark(#a54c00, #f0995b);
 }
 
 .map-edge:is([data-kind='builds'], [data-kind='runs'], [data-kind='deploys']) {
-  --ec: #3f6590;
+  --ec: light-dark(#335989, #85b6e9);
   --dash: 10 3;
 }
 
 .map-edge[data-kind='needs'] {
-  --ec: #3f6590;
+  --ec: light-dark(#335989, #85b6e9);
   --dash: 1 5;
 }
 
 .map-edge[data-kind='tests'] {
-  --ec: #7d829f;
+  --ec: light-dark(#81796e, #8c857a);
   --dash: 1 5;
 }
 
@@ -434,7 +435,7 @@
 }
 
 .map-edge[data-warn] {
-  --ec: #c8392a;
+  --ec: light-dark(#b32322, #f97770);
 }
 
 .edge-hit {
@@ -482,11 +483,11 @@ line.map-edge {
 }
 
 .edge-label {
-  fill: var(--charcoal);
+  fill: var(--text);
   font-size: 11px;
   font-weight: 650;
   paint-order: stroke;
-  stroke: var(--ivory);
+  stroke: var(--stage);
   stroke-linejoin: round;
   stroke-width: 4px;
   pointer-events: none;
@@ -499,11 +500,11 @@ line.map-edge {
   bottom: 12px;
   left: 12px;
   max-width: 290px;
-  border: 1px solid rgba(42, 47, 69, 0.2);
+  border: 1px solid color-mix(in srgb, var(--paper-ink) 20%, transparent);
   border-radius: 10px;
-  background: rgba(251, 246, 234, 0.94);
-  box-shadow: 0 4px 16px rgba(4, 7, 18, 0.18);
-  color: var(--charcoal);
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  box-shadow: 0 4px 16px var(--cast-soft);
+  color: var(--paper-ink);
   font-size: 11.5px;
   line-height: 1.5;
 }
@@ -537,7 +538,7 @@ line.map-edge {
   place-items: center;
   width: 16px;
   height: 16px;
-  border: 1px solid var(--charcoal);
+  border: 1px solid var(--paper-ink);
   border-radius: 999px;
   font-size: 10px;
   font-weight: 700;
@@ -545,12 +546,12 @@ line.map-edge {
 }
 
 .map-key-finding {
-  background: #ef7a6b;
+  background: var(--flag-warn);
 }
 
 .map-key-entry {
-  background: var(--indigo-ink);
-  color: var(--ivory);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .map-busy {
@@ -560,16 +561,17 @@ line.map-edge {
   max-width: min(420px, 70%);
   padding: 6px 12px;
   border-radius: 999px;
-  background: rgba(21, 27, 51, 0.94);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  box-shadow: 0 0 0 1px var(--line-soft);
   color: var(--text);
   font-size: 12px;
   line-height: 1.4;
 }
 
 .map-failed {
-  border: 1px solid rgba(239, 122, 107, 0.6);
+  border: 1px solid color-mix(in srgb, var(--danger) 60%, transparent);
   border-radius: 10px;
-  color: #ffbcb2;
+  color: var(--danger);
 }
 
 .map-quiet {
@@ -582,7 +584,8 @@ line.map-edge {
   max-width: min(520px, 60%);
   padding: 6px 12px;
   border-radius: 999px;
-  background: rgba(21, 27, 51, 0.94);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  box-shadow: 0 0 0 1px var(--line-soft);
   color: var(--text);
   font-size: 12px;
   line-height: 1.4;
@@ -680,12 +683,12 @@ line.map-edge {
 }
 
 .map-row:hover {
-  background: rgba(185, 180, 245, 0.07);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .map-row[aria-pressed='true'] {
-  background: var(--ink-3);
-  box-shadow: inset 3px 0 0 var(--lavender);
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 .map-row-main {
@@ -727,9 +730,9 @@ line.map-edge {
 }
 
 .map-badge[data-warn] {
-  border-color: rgba(239, 122, 107, 0.65);
-  background: rgba(239, 122, 107, 0.1);
-  color: #ffbcb2;
+  border-color: color-mix(in srgb, var(--danger) 65%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
 }
 
 /* The mark does not rely on the colour: a warning count always carries a "!". */
@@ -778,11 +781,11 @@ line.map-edge {
 }
 
 .map-link:hover {
-  background: rgba(185, 180, 245, 0.08);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .map-link[aria-pressed='true'] {
-  background: var(--ink-3);
+  background: var(--selected);
 }
 
 .map-link-main {
@@ -882,7 +885,7 @@ line.map-edge {
 
 .map-ev-where {
   min-width: 0;
-  color: var(--lavender);
+  color: var(--accent);
   font-size: 11.5px;
   overflow-wrap: anywhere;
 }
@@ -896,7 +899,7 @@ line.map-edge {
   flex: 1 1 100%;
   padding: 6px 8px;
   border-radius: 6px;
-  background: var(--ink-1);
+  background: var(--desk);
   font-size: 11.5px;
   line-height: 1.5;
   overflow-x: auto;

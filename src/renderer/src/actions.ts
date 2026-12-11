@@ -10,6 +10,7 @@ import { gitFor, loadDemoSession, native } from './bridge'
 import { openMap } from './mapActions'
 import { playhead, posOf, resetPlayhead, seekPos, seekStep } from './playhead'
 import { emptyChanges, emptyMap, emptyPr, getState, setState, type CameraMode } from './store'
+import { saveTheme, type ThemeSetting } from './themeSetting'
 
 /** The repository lookup for the open session is made once and shared by "Final changes" and the architecture map. */
 let located: { handle: string | null; found: Promise<ApiResult<RepoInfo | null>> } | null = null
@@ -90,6 +91,12 @@ export async function refreshSessions(): Promise<void> {
 
 export function setCameraMode(mode: CameraMode): void {
   setState({ cameraMode: mode })
+}
+
+/** The colour theme is a user preference worth keeping: it is saved here, then the App effect puts it into effect. */
+export function setTheme(theme: ThemeSetting): void {
+  saveTheme(theme)
+  setState({ theme })
 }
 
 export function toggleFollow(): void {

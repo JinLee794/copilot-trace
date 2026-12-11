@@ -2,6 +2,8 @@ import { createRoot } from 'react-dom/client'
 import { openDemo, refreshSessions } from './actions'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { getState } from './store'
+import { applyThemeSetting } from './applyTheme'
 import './styles/base.css'
 import './styles/shell.css'
 import './styles/panels.css'
@@ -11,6 +13,9 @@ import './styles/map.css'
 import './styles/review.css'
 import './styles/pr.css'
 import './styles/dialogue.css'
+
+// The saved theme goes on before the first render, so the scene and the canvases are painted in it from the start.
+applyThemeSetting(getState().theme)
 
 // The fictional demo is always what opens first; real sessions are chosen from the picker.
 openDemo()

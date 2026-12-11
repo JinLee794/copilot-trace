@@ -864,6 +864,58 @@ async function run() {
     await until(dialogOpen, (open) => !open, 'Escape to close the help sheet')
   })
 
+  await demoCheck('display settings: Light, Dark and System repaint every surface and keep the replay where it is', async () => {
+    const scheme = () => page.evaluate(() => document.documentElement.dataset.scheme ?? null)
+    const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    const timelineDrawing = () => page.evaluate(() => document.querySelector('.timeline canvas')?.toDataURL() ?? '')
+    const stored = () => page.evaluate(() => localStorage.getItem('trace.theme'))
+    const pressed = () => page.evaluate(() => [...document.querySelectorAll('[role="group"][aria-label="Theme"] button[aria-pressed="true"]')].map((b) => b.textContent.trim()))
+    const inspectorTitle = () => page.evaluate(() => document.querySelector('aside[aria-label="Selected event"] .insp-title')?.textContent?.trim() ?? '')
+    const choose = async (name, resolved) => {
+      if (!(await page.$('.popover.settings'))) await page.click('button[aria-label="Display settings"]')
+      await page.click(`[role="group"][aria-label="Theme"] button:text-is("${name}")`)
+      await until(scheme, (s) => s === resolved, `the ${name} setting to resolve to ${resolved}`)
+    }
+    // The e2e profile is the app's own, so put back whatever the person had chosen.
+    const before = await stored()
+    const previous = before === 'light' || before === 'dark' ? before : 'system'
+    try {
+      for (let i = 0; i < 3; i++) await press('ArrowRight')
+      await settled()
+      const where = { slider: (await slider()).now, title: await inspectorTitle(), tab: await tabNow() }
+      await choose('Light', 'light')
+      await settled()
+      const light = { ground: await ground(), timeline: await timelineDrawing() }
+      const lightGpu = await perf()
+      equal(await stored(), 'light', 'the saved setting after Light')
+      equal(JSON.stringify(await pressed()), JSON.stringify(['Light']), 'pressed theme button after Light')
+      await choose('Dark', 'dark')
+      const dark = { ground: await ground(), timeline: await timelineDrawing() }
+      await until(perf, (p) => p.frames > lightGpu.frames, 'the scene to draw again in the dark theme')
+      await settled()
+      const darkGpu = await perf()
+      expectAll([
+        ['the page background did not change with the theme', light.ground !== dark.ground],
+        ['the timeline canvas was not redrawn for the dark theme', light.timeline !== '' && light.timeline !== dark.timeline],
+        [`textures grew on a theme switch: ${lightGpu.textures} -> ${darkGpu.textures}`, darkGpu.textures <= lightGpu.textures],
+        [`card textures grew on a theme switch: ${lightGpu.cardTextures} -> ${darkGpu.cardTextures}`, darkGpu.cardTextures <= lightGpu.cardTextures]
+      ])
+      equal(await stored(), 'dark', 'the saved setting after Dark')
+      equal(JSON.stringify(await pressed()), JSON.stringify(['Dark']), 'pressed theme button after Dark')
+      equal((await slider()).now, where.slider, 'playhead after switching theme')
+      equal(await inspectorTitle(), where.title, 'selected step after switching theme')
+      equal(await tabNow(), where.tab, 'tab after switching theme')
+      const systemDark = await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)
+      await choose('System', systemDark ? 'dark' : 'light')
+      equal(await stored(), 'system', 'the saved setting after System')
+    } finally {
+      const again = { system: 'System', light: 'Light', dark: 'Dark' }[previous]
+      if (!(await page.$('.popover.settings'))) await page.click('button[aria-label="Display settings"]')
+      await page.click(`[role="group"][aria-label="Theme"] button:text-is("${again}")`)
+      await page.keyboard.press('Escape')
+    }
+  })
+
   await demoCheck('the import report is honest about the demo', async () => {
     await page.click('.statusbar-report')
     await page.waitForSelector('dialog[open]')
