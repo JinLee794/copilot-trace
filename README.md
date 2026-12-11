@@ -6,7 +6,7 @@ Copilot Trace (TRACE) is an unofficial, local-first desktop app for replaying a 
 
 *Preview of the tour. [Watch the full 60-second tour (MP4)](docs/media/trace-tour.mp4): kickoff request, Follow replay, a Copilot line, a failed test, the review board, a beat, a file diff and the Architecture map, all on the fictional demo.*
 
-[Run the demo](#run-the-demo) · [Walk through the demo](#walk-through-the-demo) · [Explore your own session](#explore-your-own-session) · [Keyboard](#keyboard) · [Privacy and safety](#privacy-and-safety) · [Support](#support) · [Development](#development)
+[Run the demo](#run-the-demo) · [Walk through the demo](#walk-through-the-demo) · [Explore your own session](#explore-your-own-session) · [Review a GitHub pull request](#review-a-github-pull-request) · [Keyboard](#keyboard) · [Privacy and safety](#privacy-and-safety) · [Support](#support) · [Development](#development)
 
 ## Run the demo
 
@@ -73,7 +73,26 @@ Select `config/session.json` in **Changed files**. The diff shows that the sessi
 
 1. Click the **session name** at the top left. In **Open a session**, pick a discovered session under `~/.copilot/session-state`, or choose **Open an events.jsonl file…** to browse to a local log.
 2. Press `/` to search steps, files or commands. If a message seems missing, enable **Replies**, which is off by default. Click the **record count** at the bottom right for the import report: it lists malformed lines, oversized records and event types TRACE didn't recognize.
-3. For a Git comparison, open **Final changes**. If TRACE can't find the original checkout, use **Choose repository…** and select it yourself. Pick **Base** and **Compare** to inspect local refs or uncommitted changes. This reads local Git state; it doesn't fetch a pull request or reconstruct the files as they were at every step.
+3. For a Git comparison, open **Final changes**. If TRACE can't find the original checkout, use **Choose repository…** and select it yourself. Pick **Base** and **Compare** to inspect local refs or uncommitted changes. This reads local Git state; it doesn't fetch anything or reconstruct the files as they were at every step. To read a pull request from GitHub, see the next section.
+
+## Review a GitHub pull request
+
+Final changes and Architecture can also read a **GitHub pull request**, which helps when it is too large to read file by file. It is read-only: TRACE never posts, replies to, resolves or approves anything, and never creates, changes or merges a pull request.
+
+1. Sign in once with the [GitHub CLI](https://cli.github.com): `gh auth login`. TRACE reads GitHub through the `gh` you are already signed in with and keeps no token of its own.
+2. Choose **Pull request** in the top bar and enter `https://github.com/owner/repo/pull/123` or `owner/repo#123`. You can also choose a **local clone** of the repository. The Architecture map, and the import links in the change brief, need a clone that already holds the pull request's head commit; TRACE never fetches into it or changes it. Without one, TRACE reads file contents from GitHub as you open them.
+3. Choose **Open pull request**. TRACE pins one **base → head** pair of commit ids, and the file list, diffs, review feedback and Architecture map all read against that pair, so Final changes and Architecture can never show two different revisions. A banner says **GitHub pull request revision · not a local session** and shows the pinned ids. **Check for new commits** asks GitHub whether the head or base moved and changes nothing on screen, **Re-pin** moves to the current head and reads the feedback again, and **Close** returns Final changes and Architecture to your session. The open session and its steps stay as they were while a pull request is open.
+
+The right panel has two tabs.
+
+- **Change brief.** The counts come from GitHub's file list: files by added, modified, renamed and deleted, additions and deletions where GitHub gives them, and the largest areas by folder. **How the changed files relate** (**Derived**) counts import links among the changed files and names those most imported by others; it needs a local clone. **Suggested reading route** (**Heuristic**) puts code first, then tests, docs and configuration, then deleted files. With a clone, a file comes after the changed files it imports; without one, files are grouped by folder. It is an order to read in, not a ranking: there is no risk, impact or approval score, and TRACE does not guess what the author or an agent meant.
+- **Review feedback.** Three streams from GitHub: **Threads** (inline review threads with their reply chains), **Discussion** (comments on the pull request as a whole) and **Reviews** (review summaries). Each item shows its author's login and kind from GitHub's author record: **Copilot** only when that record is a bot account with one of Copilot's logins (never from the wording of a comment), **Bot** for any other bot, **Human** otherwise. Filter by author kind and by open, resolved or outdated. A thread that GitHub marks **outdated**, or anchors to another commit, has no pin on a line of the pinned revision; it stays on its file and links to the original revision when GitHub provides one. A discussion comment or review summary is never mapped to a file, even when its text names one, because GitHub did not attach it to one. A comment is what its author wrote, a claim or a question; TRACE does not treat it as a confirmed defect.
+
+Threads show as pins on the changed-files list and on the review board's file cutouts, and in the diff gutter. Each pin carries a shape and a short label as well as a colour: filled for open, hollow for resolved, dashed when there is no current line. Selecting a pin, a thread or a board cutout opens the file at the right side and line of the diff, with the full discussion beside it. The feedback list is an ordinary keyboard-operable list, so none of this needs the 3D view or a pointer.
+
+Large pull requests stay bounded. The file list is read 100 files at a time up to GitHub's own limit of 3,000, then checked against GitHub again: if the head or base moved while it was being read, TRACE retries and otherwise says so, rather than mixing revisions. Threads and comments load 30 at a time with **Load more**, list rows carry only an excerpt, the full text is fetched when you open an item, and long lists mount only the rows on screen. When something is partial, the interface says so: a file list GitHub capped, **N of M loaded** feedback, a thread cut after 100 replies, files GitHub listed without line counts, and any difference between GitHub's own totals for the pull request and its file list.
+
+TRACE reads only. `gh` is run with fixed read-only queries and `GET` requests; see [Privacy and safety](#privacy-and-safety) and [Pull request limits](#pull-request-limits).
 
 ## Use TRACE as a Copilot canvas
 
@@ -114,6 +133,7 @@ What differs from the desktop app:
 - There is no native file dialog. Pick a session in the panel, or have Copilot name one by id or path. **Choose repository…** offers the session's own repository, ones Copilot named, the conversation's working folder and repositories recent sessions worked in.
 - Reopening a panel with the same instance id shows the same panel and session again. A second panel on the same log reuses its parsed copy, also when the panel belongs to another conversation.
 - The page stops drawing while the panel is hidden, caps the scene's pixel ratio at 1.5 and playback at 30 frames per second, and lists the steps instead of drawing them when WebGL is unavailable.
+- **Pull request** works in a panel too, through the `gh` you are signed in with on this computer. The local clone choices are the same ones **Choose repository…** offers. A pull request is not restored when a panel's page reloads or the panel is reopened; open it again. The canvas actions listed above don't open pull requests.
 
 ### Resource limits across conversations
 
@@ -126,7 +146,7 @@ Each Copilot conversation that opens a TRACE panel runs its own extension proces
 | Repository analyses (Architecture) | One at a time; two more may wait. |
 | Live 3D scenes | Two. Any other view lists the steps, says why, and draws the scene as soon as one of the two closes. A hidden panel gives its scene back after 5 seconds. |
 
-Each conversation's process also keeps, for itself only: at most four open panels, its loopback server, and Git comparison and repository details bounded by count. A process holds a parsed log only while sending it to its page. Each page holds its own copy of the session it shows; pages in different panels cannot share memory.
+Each conversation's process also keeps, for itself only: at most four open panels, its loopback server, and Git comparison and repository details bounded by count. It also holds pull request revisions in memory (four at a time) and reads them two at a time with two more waiting, through at most four `gh` processes at once; unlike the limits above, these are not shared between conversations. A process holds a parsed log only while sending it to its page. Each page holds its own copy of the session it shows; pages in different panels cannot share memory.
 
 How it works: the first TRACE process that needs the shared limits coordinates them for the others over a socket in `$COPILOT_HOME/extensions/copilot-trace/artifacts/coordination` (by default `~/.copilot/…`; a user install keeps its files beside this folder and updating it leaves the folder alone). There is no separate background service; the coordinating process is an ordinary extension process. It keeps coordinating while other conversations use it, and stops 15 seconds after the last one leaves. When its conversation ends or the process crashes, another TRACE process takes over, starting with an empty cache, and its views ask for their scenes again; a view that no longer fits lists its steps. Every process still ends with its Copilot connection and leaves nothing running.
 
@@ -140,7 +160,8 @@ If the folder or socket cannot be used, or `TRACE_COORDINATION=off` is set, the 
 | --- | --- |
 | **Recorded** | The log contains it: a command returned exit code `1`, a user selected an answer, or Copilot wrote the words in a dialogue box. |
 | **Derived** | TRACE calculated it from recorded fields, such as a duration from two timestamps, or read it from code by a fixed rule, such as an import on the Architecture map. A quiet gap means no records were observed, not that Copilot was idle or thinking. |
-| **Heuristic** | TRACE inferred it from wording, timing or order: a command that looks like a test, which messages get a dialogue box, or the tier a part sits in. “No recorded check after the last edit” does not rule out a test in CI or another session. |
+| **Heuristic** | TRACE inferred it from wording, timing or order: a command that looks like a test, which messages get a dialogue box, the tier a part sits in, or the suggested reading route for a pull request. “No recorded check after the last edit” does not rule out a test in CI or another session. |
+| **GitHub record** | Used only for a pull request: a value GitHub returned for the pinned revision, such as its changed files, line counts, review threads, authors, and whether a thread is resolved or outdated. TRACE shows it as received; it doesn't confirm a comment's claim. |
 
 A file linked to a step means the log **named that path**; it doesn't establish who authored every line in today's diff. The event format can change: TRACE imports the event types it understands and reports the rest rather than claiming complete coverage.
 
@@ -150,6 +171,7 @@ A file linked to a step means the log **named that path**; it doesn't establish 
 - **Story dialogue.** The kickoff request and each later request are said by a profile cutout; the Copilot cutout says about one sentence quoted verbatim from its recorded messages (or `report_intent` text, when the log has it) at a few moments: its first reply to a request, right after a failure, before a retry, after an answered question, before the first edit in a new area, before a new kind of step, and its last message. Lines are rate-limited and deduplicated, end at the next request, line or recorded question, follow the playhead when you scrub, and are announced politely to screen readers. Reduced motion shows each line at once. Reasoning fields are never read, and nothing is paraphrased or generated.
 - **Final changes.** Compare a repository's base and head, or its working tree, read-only. The review board groups changed files by area and the session by beat; selecting an area or beat focuses the board, lists its recorded steps and moves the timeline, and a changed file opens its diff with the recorded steps that name it. **Replay** swaps the board for the diorama. Island height is uniform and ranks nothing; a recorded test run is not coverage.
 - **Architecture.** A static analysis of a repository drawn as a 2.5D paper map: imports, IPC channels, HTTP routes matched to the requests that call them, data and external services, and what Dockerfiles, Compose files and CI workflows build and run. Entry points and findings (import cycles, layer breaks, imports of files that are not there, large files, parts no test imports, files nothing imports, requests no route serves) come with the lines that back them. On crowded maps, **Folders** folds related parts into districts, hub badges mark parts many others depend on, and large connection sets stay hidden until you point at a part or choose **Show all**.
+- **Pull requests.** Pin a GitHub pull request at one base and head commit and read it in Final changes and Architecture: a change brief from GitHub's file list, a heuristic reading route, and GitHub's own review threads, discussion comments and review summaries with who wrote them and whether each is open, resolved or outdated, pinned to the files and lines they belong to. Read-only; see [Review a GitHub pull request](#review-a-github-pull-request).
 - **Paper materials.** Directory lanes are stepped cardstock platforms; the review board has paper grain, fluted cardboard edges, offset paper shadows and die-cut cutouts with small fixed tilts seeded by path, so every render is identical. Heights and tilts are decoration and encode nothing.
 
 ## Keyboard
@@ -176,6 +198,9 @@ Press `?` in the app for this list and the definitions above.
 | | `Enter` `Space` | Select the focused part |
 | | `Esc` | Clear the selection |
 | | `+` `−` `0` | Zoom in, zoom out, fit the whole map; drag, scroll and double-click do the same with a pointer |
+| Pull request feedback | `↑` `↓` `Page Up` `Page Down` `Home` `End` | Move through the list of threads, discussion comments or review summaries |
+| | `Enter` `Space` | Open the focused item with its full discussion; **Back to the list** returns |
+| Changed files | `↑` `↓` `Page Up` `Page Down` `Home` `End` | Select another file and open its diff (in a pull request, with the pins on its lines) |
 
 ## Privacy and safety
 
@@ -184,6 +209,7 @@ TRACE reads logs and repositories without changing them or executing commands fo
 - Filesystem access, session discovery, parsing, evidence reads and Git operations stay in Electron's main process. The renderer receives opaque handles and a narrow preload bridge, not arbitrary filesystem access.
 - Imported content is displayed as inert text. Reasoning/thinking field values are withheld from imported and raw evidence views; their field names may remain visible in sanitized evidence. Secret-looking values are masked.
 - The renderer has no network access. The only page permission is sanitized clipboard writing.
+- Reading a pull request is the one thing that reaches the network. It happens in the main process (the extension process in the canvas) through the `gh` you are signed in with, and it is read-only by construction: a fixed set of GraphQL queries and REST `GET` requests, with no mutation, no request body, and no `gh pr comment`, `review` or `merge`. TRACE sends only the repository, pull request number, commit ids, file paths and GitHub's own ids and paging cursors that it is asking about, each validated before anything runs; it never sends your session, its files or the contents of your clone. `gh` runs without a shell, with a scrubbed environment and time and size limits, and its error text is shown with your home folder abbreviated. Only `github.com`, `*.ghe.com` and hosts listed in `TRACE_GITHUB_HOSTS` are accepted. Comment text is shown as inert text: never run, rendered as markup or turned into links. The links beside it are GitHub's own record URLs, shown only when they are plain `https` addresses without credentials, and the desktop app opens one only on an accepted GitHub host. A revision is held in memory only (four at a time) and never written to disk.
 - In the Copilot canvas, the extension process takes the main process's place. It listens on `127.0.0.1` only, on a random port, under an unguessable per-panel path. It answers only requests addressed to that loopback host, refuses API calls from another origin or not sent as JSON, and serves the page with a policy that allows connections to its own origin only. The page never sends a file path: it names sessions by id, and logs or repositories Copilot named by path through references that only that panel can use.
 - Conversations share limits through a folder only the user can open (`0700`). A process must present the folder's secret (`0600`) before the coordinating process answers it. The socket carries log paths to parse, the parsed session for a path the asking process named itself, analysis permits, opaque view names and counts. It never carries panel references, evidence, repositories or which logs other conversations have open. The coordinating process checks the file again on every request, so a removed or changed log is never served from the cache.
 - Git is invoked without a shell and through a read-only command allowlist. Hooks, external diff, pager, fsmonitor, protocol-ext and configured content filters are neutralized or disabled; worktree inspection fails closed if filter configuration cannot be handled safely. Lazy fetching of missing objects is disabled, so a partial clone never reaches for the network.
@@ -207,6 +233,8 @@ npm run e2e
 
 The e2e suite builds and launches the real Electron app, then exercises playback, search, filters, evidence, the story dialogue, the review board, Git comparisons, Architecture, read-only behavior, layout sizes and renderer boundaries. It uses committed synthetic data and throw-away repositories; it does not read a real Copilot log.
 
+The pull request tests (`tests/pr-*.test.ts`, `tests/github.test.ts`) use only invented data, labelled as such in `tests/prFixtures.ts`: the repository is `acme-synthetic/widgets`, and no real review comment is reproduced. They cover pagination, a capped 3,000-file list, a pull request that moves while it is being read, outdated and other-revision anchors, reply chains and the Copilot, bot and human distinctions. `tests/fixtures/fake-gh.mjs` is a stand-in `gh` that records what it is asked, so `tests/github.test.ts` can assert that nothing but read-only requests is ever sent. `tests/pr-live.test.ts` reads two real public pull requests and is skipped unless `TRACE_LIVE_GITHUB=1` is set; it needs a signed-in `gh` and is read-only as well.
+
 Regenerate the screenshots and the tour from the real app on the fictional demo. Both build first, point session discovery at an empty temporary folder, and check the window text for the home directory and user name before every capture:
 
 ```sh
@@ -224,7 +252,7 @@ TRACE_BENCH_FILE="$HOME/.copilot/session-state/<session-id>/events.jsonl" npm ru
 
 Add `TRACE_BENCH_DUMP=1` to print per-step titles. Benchmark output can contain text from the chosen log; keep it private.
 
-`TRACE_SESSION_ROOT`, `TRACE_E2E_FILE` and `TRACE_E2E_REPO` are test/automation overrides read by Electron's main process. They are not renderer inputs or general application settings. The e2e and media scripts set them to temporary synthetic data. The canvas server also honours `TRACE_SESSION_ROOT`.
+`TRACE_SESSION_ROOT`, `TRACE_E2E_FILE` and `TRACE_E2E_REPO` are test/automation overrides read by Electron's main process. They are not renderer inputs or general application settings. The e2e and media scripts set them to temporary synthetic data. The canvas server also honours `TRACE_SESSION_ROOT`. `TRACE_GITHUB_HOSTS` (hosts, separated by spaces or commas, for GitHub Enterprise Server) and `TRACE_GH_BIN` (an absolute path to the `gh` executable) are read by the main process and the canvas server when a pull request is opened; `gh` is otherwise found on `PATH`.
 
 The Copilot canvas is built separately from the desktop app with `npm run build:canvas` ([vite.canvas.config.ts](vite.canvas.config.ts)): the unchanged renderer with an HTTP bridge (`src/canvas/web`) goes to `out/canvas/web`, and the loopback server (`src/canvas/server`) with the desktop app's parse and analysis workers goes to `out/canvas/server`. The server bundle imports only Node built-ins, which is what lets [`scripts/install-canvas.mjs`](scripts/install-canvas.mjs) (`npm run install:canvas`) copy it into a self-contained user extension. `npm test` covers the server, its limits and the extension, including a check that a built server parses in its worker and that its process exits with its connection, a check that an installed copy serves panels on its own and keeps its `artifacts/` folder, and a check with two independent extension processes: their simultaneous start, opens of the same and of different logs, the shared cache budget, the two-scene limit and its list fallback, a crash of the coordinating process, and a clean exit of both.
 
@@ -244,6 +272,20 @@ With Replies shown, the UI timeline reached 15,015 visible steps (11,698 with th
 - Dialogue moments are picked by fixed rules from the order of recorded steps, not by understanding the text; a line shows what Copilot wrote at that point, not why it acted. Only one line is up at a time, and in Overview a box can sit over cards at the front of the stage. `toolRequests[].intentionSummary` is not used.
 - The minimum window size (960 × 620) is functional but leaves a short scene viewport.
 - Three.js currently emits an upstream `THREE.Clock` deprecation warning through React Three Fiber; it does not prevent rendering.
+
+### Pull request limits
+
+A pull request is a snapshot of what GitHub said at one moment, read through `gh`.
+
+- **One revision, checked twice.** The file list is read page by page from GitHub's file endpoint, which reads the live pull request rather than fixed commits. TRACE checks the head and base before and after, retries once, and otherwise reports that the pull request changed while it was being read instead of mixing two revisions. After that, nothing on screen changes until you choose **Re-pin**.
+- **GitHub's own ceilings.** GitHub lists at most 3,000 changed files for a pull request. A longer pull request opens with the first 3,000, says it is partial, and shows the total GitHub reports. The whole raw diff is never required: GitHub refuses it for very large pull requests, so each file's diff is read when you open it.
+- **Counts GitHub doesn't give.** GitHub's pull request totals can differ from the sum over its file list, and it lists some files of a large pull request with no patch and zero counts (51 of the 135 files in one 135-file pull request that was checked). TRACE shows those as **no counts** (or **binary**) rather than as unchanged, and says when the totals differ. Why GitHub does this is inferred, not documented.
+- **Feedback is paged.** Threads and comments load 30 at a time. Pins, board badges and counts reflect only what has loaded and say "N of M loaded"; a thread on a file outside the listed changes (for example beyond the 3,000-file cap) is counted but has nowhere to pin, and the board says so. A thread shows its first 100 replies; the rest is on GitHub. Text is cut at a fixed length and says so.
+- **Anchors.** A thread GitHub marks outdated, or anchors to another commit, has no line on the pinned revision, so it is pinned to its file only, and its original revision is linked only when GitHub provides one. A discussion comment or review summary is never placed on a file, even if its text names one.
+- **Authors and kinds.** Copilot is recognised only from GitHub's author record: a bot account with one of Copilot's logins. A Copilot comment made through another account, or a bot GitHub reports differently, is shown as what GitHub says it is. An account GitHub no longer returns is shown as unavailable.
+- **Local clone.** The Architecture map and the import links in the change brief need a local clone that already holds the pinned head commit. TRACE never fetches into it, so a clone that lacks the commit gets no map and the brief says why. Everything else works without a clone.
+- **Not stored, not restored.** Revisions live in memory only, four at a time, and are not restored when the canvas page reloads. A pull request from a fork has not been checked for file reads.
+- **Not covered.** TRACE doesn't write to GitHub, doesn't rate or summarise a pull request with a model, and doesn't compute risk, impact or approval scores. The change brief's counts are GitHub's; the reading route is a heuristic order.
 
 ### Architecture limits
 

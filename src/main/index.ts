@@ -1,6 +1,7 @@
-import { app, BrowserWindow, session } from 'electron'
+import { app, BrowserWindow, session, shell } from 'electron'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { externalLink } from './github'
 import { registerIpc } from './ipc'
 import { parseFile } from './parseFile'
 import { SessionService } from './sessions'
@@ -30,8 +31,13 @@ function createWindow(): BrowserWindow {
     }
   })
 
-  // The window only ever shows our own page: no navigation, no pop-ups, no embedded content.
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  // The window only ever shows our own page: no navigation, no pop-ups, no embedded content. The one thing a link can
+  // do is open a GitHub page (a pull request, a comment) in the person's own browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    const link = externalLink(url)
+    if (link !== null) void shell.openExternal(link)
+    return { action: 'deny' }
+  })
   win.webContents.on('will-navigate', (event) => event.preventDefault())
   win.webContents.on('will-attach-webview', (event) => event.preventDefault())
   win.once('ready-to-show', () => win.show())

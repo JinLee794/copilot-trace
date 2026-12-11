@@ -287,12 +287,15 @@
   outline: none;
 }
 
-/* The "This session" lens: parts the session edited are lifted in lavender, parts it only read in blue, the rest fade back. */
-.map-block[data-act='edit'] .face-top {
+/* The "This session" lens: parts the session edited are lifted in lavender, parts it only read in blue, the rest fade back.
+   With a pull request open the same lens lifts the parts that hold changed files and fades the rest. */
+.map-block[data-act='edit'] .face-top,
+.map-block[data-act='changed'] .face-top {
   fill: #b9b4f5;
 }
 
-.map-block[data-act='edit'] .face-front {
+.map-block[data-act='edit'] .face-front,
+.map-block[data-act='changed'] .face-front {
   fill: #a29bf0;
 }
 

@@ -3,6 +3,7 @@ import { formatDateTime } from '@core/format'
 import { openChanges, updateFilters } from '../actions'
 import { native } from '../bridge'
 import { openMap, setMapQuery } from '../mapActions'
+import { showPrDialog } from '../prActions'
 import { setState, useTrace, type MotionSetting } from '../store'
 import { Glyph, HeadMark } from './glyphs'
 import { useDismiss } from './hooks'
@@ -133,6 +134,7 @@ function SettingsMenu(): ReactElement {
 export function TopBar(): ReactElement {
   const session = useTrace((s) => s.session)
   const tab = useTrace((s) => s.tab)
+  const pr = useTrace((s) => s.pr.opened)
   const demo = session?.source.kind === 'demo'
   const started = session?.meta.startedAt
   const name = session ? (demo ? (session.meta.workspaceName ?? 'Demo session') : (session.meta.workspaceName ?? session.source.label)) : 'No session'
@@ -161,6 +163,17 @@ export function TopBar(): ReactElement {
         </button>
       </nav>
       <div className="topbar-tools">
+        <button
+          type="button"
+          className="pr-open"
+          aria-haspopup="dialog"
+          aria-label={pr ? `Pull request ${pr.snapshot.key} is open. Open another pull request` : 'Open a pull request'}
+          data-open={pr ? '' : undefined}
+          onClick={showPrDialog}
+        >
+          <Glyph name="repo" size={15} />
+          <span className="pr-open-label">{pr ? `PR #${pr.snapshot.ref.number}` : 'Pull request'}</span>
+        </button>
         <SettingsMenu />
         <button type="button" className="icon-button" aria-label="Keyboard shortcuts and definitions" onClick={() => setState({ dialog: 'help' })}>
           <Glyph name="question" size={18} />

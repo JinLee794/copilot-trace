@@ -22,7 +22,15 @@ const api: TraceApi = {
   compare: (token, base, head) => call(CHANNELS.compare, token, base, head),
   fileDiff: (compareId, path) => call(CHANNELS.fileDiff, compareId, path),
   fileContent: (compareId, path, side) => call(CHANNELS.fileContent, compareId, path, side),
-  analyzeCodebase: (token, source) => call(CHANNELS.analyzeCodebase, token, source)
+  analyzeCodebase: (token, source) => call(CHANNELS.analyzeCodebase, token, source),
+  openPullRequest: (reference, localRepoToken) => call(CHANNELS.openPullRequest, reference, localRepoToken),
+  checkPullRequest: (snapshotId) => call(CHANNELS.checkPullRequest, snapshotId),
+  repinPullRequest: (snapshotId) => call(CHANNELS.repinPullRequest, snapshotId),
+  loadPrFeedback: (snapshotId, stream, cursor) => call(CHANNELS.loadPrFeedback, snapshotId, stream, cursor),
+  getPrDetail: (snapshotId, kind, id) => call(CHANNELS.getPrDetail, snapshotId, kind, id),
+  closePullRequest: async (snapshotId) => {
+    await call(CHANNELS.closePullRequest, snapshotId)
+  }
 }
 
 contextBridge.exposeInMainWorld('trace', api)

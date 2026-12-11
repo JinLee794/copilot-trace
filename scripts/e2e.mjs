@@ -241,6 +241,9 @@ const perf = () => page.evaluate(() => (window.__trace?.perf ? { ...window.__tra
 const asking = () => page.evaluate(() => document.querySelector('.transport-caption')?.hasAttribute('data-asking') ?? false)
 const tabNow = () => page.evaluate(() => document.querySelector('nav[aria-label="Views"] button[aria-current="page"]')?.textContent?.trim() ?? null)
 const dialogOpen = () => page.evaluate(() => Boolean(document.querySelector('dialog[open]')))
+// A closed <dialog> stays on the page until the app has handled its close event, and the global shortcuts ignore keys until
+// then, so a check that presses a key right after closing a dialog waits for it to be gone, not just for it to stop being open.
+const dialogGone = () => page.evaluate(() => document.querySelector('dialog') === null)
 const evidenceIsOpen = () => page.evaluate(() => document.querySelector('aside[aria-label="Selected event"] details.evidence')?.open ?? false)
 
 async function press(key) {
@@ -861,7 +864,7 @@ async function run() {
     await page.waitForSelector('dialog[open]')
     assert(/Shortcuts and definitions/.test(await page.textContent('dialog[open] h2')), 'The help sheet did not open on ?.')
     await page.keyboard.press('Escape')
-    await until(dialogOpen, (open) => !open, 'Escape to close the help sheet')
+    await until(dialogGone, (gone) => gone, 'Escape to close the help sheet')
   })
 
   await demoCheck('the import report is honest about the demo', async () => {
@@ -1136,7 +1139,7 @@ async function run() {
     const help = await page.textContent('dialog[open]')
     assert(/Architecture tab/.test(help) && /Derived/.test(help), 'The help sheet has no Architecture section.')
     await page.keyboard.press('Escape')
-    await until(dialogOpen, (open) => !open, 'Escape to close the help sheet')
+    await until(dialogGone, (gone) => gone, 'Escape to close the help sheet')
     const all = await mapRows()
     assert(all.length > 3, `The Parts list has ${all.length} rows.`)
     await press('/')
@@ -1300,7 +1303,7 @@ async function run() {
     equal(rows.length, 1, 'sessions listed')
     assert(/Retry fixture/.test(rows[0]), `The session row reads "${rows[0]}".`)
     await page.click('.session-row')
-    await until(dialogOpen, (open) => !open, 'the dialog to close')
+    await until(dialogGone, (gone) => gone, 'the dialog to close')
     await until(() => page.$('.tag-demo').then(Boolean), (demo) => !demo, 'the demo marking to go away')
     const report = await until(
       () => page.$eval('.statusbar-report', (e) => ({ text: e.textContent.trim(), tone: e.getAttribute('data-tone') })),
@@ -1444,7 +1447,7 @@ async function run() {
     await page.click('.session-button')
     await page.waitForSelector('dialog[open] .session-row:has-text("Architecture fixture")')
     await page.click('dialog[open] .session-row:has-text("Architecture fixture")')
-    await until(dialogOpen, (open) => !open, 'the dialog to close')
+    await until(dialogGone, (gone) => gone, 'the dialog to close')
     await until(() => page.$eval('.statusbar-source', (e) => e.textContent), (t) => t.includes(ARCH_SESSION_ID), 'the second session to open', 15000)
     await openArchitecture()
     const now = await mapNow()
@@ -1516,7 +1519,7 @@ async function run() {
     await page.click('.session-button')
     await page.waitForSelector('dialog[open]')
     await page.click('button:has-text("Open an events.jsonl file")')
-    await until(dialogOpen, (open) => !open, 'the dialog to close')
+    await until(dialogGone, (gone) => gone, 'the dialog to close')
     // Both logs record the same working folder, so the session name cannot tell them apart; the source label can.
     await until(() => page.$eval('.statusbar-source', (e) => e.textContent), (t) => /edge-cases\.events\.jsonl/.test(t), 'the chosen file to replace the session', 15000)
     await until(() => page.$eval('.statusbar-report', (e) => e.textContent), (t) => /24 records/.test(t), 'the report for the opened file')
@@ -1542,7 +1545,7 @@ async function run() {
 
   // Last on purpose. The app cancels the navigation below, but Playwright then waits for a navigation that never
   // commits and would stall every later click, so nothing after this check talks to the page except in-page calls.
-  await check('the renderer has no Node, no network, no navigation and only the thirteen bridge calls', async () => {
+  await check('the renderer has no Node, no network, no navigation and only the nineteen bridge calls', async () => {
     expectBlocked = true
     try {
       const r = await page.evaluate(async () => {
@@ -1577,7 +1580,28 @@ async function run() {
           answered
         }
       })
-      const expected = ['analyzeCodebase', 'compare', 'fileContent', 'fileDiff', 'getEvidence', 'listSessions', 'loadSession', 'onLoadProgress', 'pickEventsFile', 'pickRepo', 'platform', 'releaseSession', 'repoForSession']
+      // Thirteen for sessions and the repository, six more for reading a pull request. Every one is a read; none can write to GitHub.
+      const expected = [
+        'analyzeCodebase',
+        'checkPullRequest',
+        'closePullRequest',
+        'compare',
+        'fileContent',
+        'fileDiff',
+        'getEvidence',
+        'getPrDetail',
+        'listSessions',
+        'loadPrFeedback',
+        'loadSession',
+        'onLoadProgress',
+        'openPullRequest',
+        'pickEventsFile',
+        'pickRepo',
+        'platform',
+        'releaseSession',
+        'repinPullRequest',
+        'repoForSession'
+      ]
       expectAll([
         [`require is ${r.require}`, r.require === 'undefined'],
         [`process is ${r.process}`, r.process === 'undefined'],

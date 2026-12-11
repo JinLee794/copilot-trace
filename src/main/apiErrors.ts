@@ -2,6 +2,7 @@
 // Electron IPC handlers and the Copilot canvas bridge so both report the same codes and the same path-free messages.
 import type { ApiError } from '../core/api'
 import { redactHome } from '../core/paths'
+import { PrError } from '../core/pr'
 import { GitError } from './git'
 import { friendlyError } from './sessions'
 
@@ -14,6 +15,8 @@ const GIT_MESSAGES: Partial<Record<string, string>> = {
 
 export function apiError(error: unknown): ApiError {
   if (error instanceof GitError) return { code: error.code, message: GIT_MESSAGES[error.code] ?? redactHome(error.message).slice(0, 300) }
+  // PrError messages are written for the person; they carry no paths, only a short redacted excerpt of what gh said.
+  if (error instanceof PrError) return { code: error.code, message: redactHome(error.message).slice(0, 300) }
   const e = friendlyError(error)
   return { code: e.code, message: e.message }
 }

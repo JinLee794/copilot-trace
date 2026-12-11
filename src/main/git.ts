@@ -469,6 +469,19 @@ export class GitService {
   }
 
   /**
+   * Whether a repository already holds a commit. Reads the object database only: nothing is fetched, so a commit that
+   * lives only on a remote is reported as absent.
+   */
+  async hasCommit(repoToken: string, sha: string): Promise<boolean> {
+    const repo = typeof repoToken === 'string' ? this.repos.get(repoToken) : undefined
+    if (repo === undefined) throw new GitError('unknown-token', 'Unknown repository handle')
+    if (typeof sha !== 'string' || !SHA_PATTERN.test(sha)) return false
+    const scope: RepoScope = { cwd: repo.root, guard: await this.refreshFilters(repo) }
+    const result = await this.run('rev-parse', ['--verify', '--quiet', `${sha}^{commit}`], { ...scope, okExit: [1, 128] })
+    return result.code === 0 && result.stdout.toString('utf8').trim() === sha
+  }
+
+  /**
    * Everything the architecture map needs from one repository: the list of files and the text of those worth reading.
    * `source` is WORKTREE_HEAD for the working tree (tracked files plus untracked files that are not ignored) or a ref.
    * Nothing is written and no program can run: committed files come from `cat-file --batch`, which applies no content

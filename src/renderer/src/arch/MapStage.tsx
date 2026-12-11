@@ -3,8 +3,10 @@
 import { useMemo, type ReactElement } from 'react'
 import { crowded, findDistricts } from '@core/arch/districts'
 import { WORKTREE_HEAD } from '@core/gitTypes'
+import { shortSha } from '@core/pr'
 import { native } from '../bridge'
 import { chooseMapRepository, pickMap, retryMap, setDistrictOpen, setGroup, setLens, setReach, setTilt, toggleQuality } from '../mapActions'
+import { showPrDialog } from '../prActions'
 import { useTrace } from '../store'
 import { LensNote, MapScene, MapToolbar } from './MapScene'
 import { useOverlay } from './model'
@@ -25,8 +27,25 @@ function MapState(): ReactElement {
   const status = useTrace((s) => s.archMap.status)
   const error = useTrace((s) => s.archMap.error)
   const handle = useTrace((s) => s.handle)
-  const canChoose = native !== null && handle !== null
+  const prOpened = useTrace((s) => s.pr.opened)
+  // Choosing another repository would detach the map from the pinned revision; a pull request is re-opened instead.
+  const canChoose = native !== null && handle !== null && prOpened === null
 
+  if (prOpened && status === 'no-repo') {
+    const { architecture, key, headSha } = prOpened.snapshot
+    return (
+      <div className="empty-state">
+        <h2>The architecture map needs a local clone</h2>
+        <p>{architecture.note ?? `The map reads the files of ${key} at ${shortSha(headSha)} from a clone on this computer.`}</p>
+        <p>The changed files, the change brief and the review threads do not need one; diffs come from GitHub.</p>
+        <div className="state-actions">
+          <button type="button" className="button" onClick={showPrDialog}>
+            Choose a local clone…
+          </button>
+        </div>
+      </div>
+    )
+  }
   if (status === 'no-repo') {
     return (
       <div className="empty-state">
@@ -88,6 +107,7 @@ export function MapStage(): ReactElement {
   const group = useTrace((s) => s.archMap.group)
   const open = useTrace((s) => s.archMap.open)
   const overlay = useOverlay()
+  const prMode = useTrace((s) => s.pr.opened !== null)
   const ready = map !== null && (status === 'ready' || status === 'loading' || status === 'error')
   const notice = status === 'error' ? `${error ?? 'The repository could not be read again.'} The map below is still ${shown === WORKTREE_HEAD ? 'the working tree' : shown !== '' ? shown : 'the last one that was read'}.` : null
 
@@ -124,6 +144,7 @@ export function MapStage(): ReactElement {
           onPick={pickMap}
           busy={status === 'loading'}
           notice={notice}
+          pullRequest={prMode}
           toolbar={(camera) => (
             <>
               <MapToolbar
@@ -134,12 +155,13 @@ export function MapStage(): ReactElement {
                 reach={trace}
                 camera={camera}
                 grouping={grouping}
+                pullRequest={prMode}
                 onLens={setLens}
                 onTilt={setTilt}
                 onToggleQuality={toggleQuality}
                 onClearReach={() => setReach(null)}
               />
-              <LensNote lens={lens} overlay={overlay} />
+              <LensNote lens={lens} overlay={overlay} pullRequest={prMode} />
             </>
           )}
         />

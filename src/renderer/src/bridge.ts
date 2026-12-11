@@ -4,6 +4,7 @@ import type { ApiResult, LoadedSession, TraceApi } from '@core/api'
 import type { RawEvidence, RawRef } from '@core/types'
 import { buildDemoSession, demoEvidence } from '@demo/buildDemo'
 import { demoGit, type GitApi } from '@demo/demoGit'
+import { getState } from './store'
 
 export const native: TraceApi | null = typeof window !== 'undefined' ? (window.trace ?? null) : null
 
@@ -22,4 +23,14 @@ export async function fetchEvidence(handle: string | null, refs: RawRef[]): Prom
 /** Git comparison API for the loaded session: the in-memory demo, the real read-only service, or nothing. */
 export function gitFor(handle: string | null): GitApi | null {
   return handle === null ? demoGit : native
+}
+
+/**
+ * Like `gitFor`, but a pull request revision is always read through the main process, whatever session is loaded.
+ * `id` is a comparison id (`ChangeSet.compareId`) or a repository token that belongs to the opened pull request.
+ */
+export function gitForPullRequest(handle: string | null, id: string): GitApi | null {
+  const opened = getState().pr.opened
+  if (opened && (id === opened.changes.compareId || id === opened.repo.token)) return native
+  return gitFor(handle)
 }

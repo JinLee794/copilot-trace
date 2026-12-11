@@ -172,7 +172,7 @@ kbd {
 }
 
 /* Rows and cells sit flush against their neighbours, so the ring goes inside them. */
-:is(.tree-row, .event-row, .cf-row, .session-row, .evidence-row, .timeline, .diff-scroll):focus-visible {
+:is(.tree-row, .event-row, .cf-row, .session-row, .evidence-row, .timeline, .diff-scroll, .pr-list):focus-visible {
   outline-offset: -2px;
 }
 

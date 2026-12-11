@@ -5,13 +5,19 @@ import { useEffect, useMemo, useState, type KeyboardEvent, type ReactElement } f
 import { formatOffset, plural } from '@core/format'
 import { WORKTREE_HEAD, type ChangedFile, type ChangeStatus, type FileContent, type FileDiff, type RepoInfo } from '@core/gitTypes'
 import { basename, dirname, extname, pathsMatchBySuffix } from '@core/paths'
+import { diffRowOf, type PrLineMark, type PrPin } from '@core/prFeedback'
 import type { FileTouch, TraceStep } from '@core/types'
 import { chooseRepository, compareRange, retryChanges, selectChangedFile } from '../actions'
-import { gitFor, native } from '../bridge'
+import { gitForPullRequest, native } from '../bridge'
 import type { Derived } from '../derived'
 import { stepLabel } from '../labels'
 import { seekPos, seekStep } from '../playhead'
-import { setState, useTrace } from '../store'
+import { focusMark } from '../prActions'
+import { PinBadge, pinWords } from '../pr/parts'
+import { returnToList } from '../pr/PrPanel'
+import { FileThreads } from '../pr/ThreadPanel'
+import { useLineMarks, usePrOpened, usePrPins } from '../pr/usePr'
+import { setState, useTrace, type PrReviewState } from '../store'
 import { ReviewPanel } from '../review/ReviewPanel'
 import type { ReviewModel } from '../review/model'
 import { DiffView } from './DiffView'
@@ -102,7 +108,7 @@ function recordedPaths(changed: readonly ChangedFile[], touched: readonly FileTo
   return out
 }
 
-function ChangedList({ files, selected, recorded }: { files: ChangedFile[]; selected: string | null; recorded: ReadonlySet<string> }): ReactElement {
+function ChangedList({ files, selected, recorded, pins }: { files: ChangedFile[]; selected: string | null; recorded: ReadonlySet<string>; pins?: ReadonlyMap<string, PrPin> }): ReactElement {
   const virtual = useVirtual(files.length, ROW)
   const { reveal } = virtual
   const at = useMemo(() => files.findIndex((f) => f.path === selected), [files, selected])
@@ -147,7 +153,9 @@ function ChangedList({ files, selected, recorded }: { files: ChangedFile[]; sele
     if (!f) break
     const dir = dirname(f.path)
     const delta = f.binary || f.additions === null ? null : { add: f.additions, del: f.deletions ?? 0 }
+    const noCounts = f.binary ? 'binary' : 'no line counts'
     const word = f.untracked ? 'New, not tracked yet' : STATUS_WORD[f.status]
+    const pin = pins?.get(f.path)
     rows.push(
       <div
         key={f.path}
@@ -155,7 +163,7 @@ function ChangedList({ files, selected, recorded }: { files: ChangedFile[]; sele
         className="cf-row"
         role="option"
         aria-selected={i === at}
-        aria-label={`${word}: ${f.path}${delta ? `, ${delta.add} added, ${delta.del} removed` : ', binary'}`}
+        aria-label={`${word}: ${f.path}${delta ? `, ${delta.add} added, ${delta.del} removed` : `, ${noCounts}`}${pin ? `. ${pinWords(pin)}` : ''}`}
         data-status={f.status}
         data-current={i === at ? '' : undefined}
         style={{ top: i * ROW }}
@@ -175,6 +183,7 @@ function ChangedList({ files, selected, recorded }: { files: ChangedFile[]; sele
             <Glyph name="dot" size={10} />
           </span>
         )}
+        {pin && <PinBadge pin={pin} />}
         <span className="cf-delta" aria-hidden="true">
           {delta ? (
             <>
@@ -182,7 +191,7 @@ function ChangedList({ files, selected, recorded }: { files: ChangedFile[]; sele
               <span className="del">−{delta.del}</span>
             </>
           ) : (
-            <span className="cf-binary">binary</span>
+            <span className="cf-binary">{noCounts === 'binary' ? 'binary' : 'no counts'}</span>
           )}
         </span>
       </div>
@@ -217,13 +226,18 @@ function Skeleton(): ReactElement {
   )
 }
 
+const NO_PATHS: ReadonlySet<string> = new Set()
+
 export function ChangesLeft(): ReactElement {
   const changes = useTrace((s) => s.changes)
   const query = useTrace((s) => s.changesQuery)
   const handle = useTrace((s) => s.handle)
   const touched = useTrace((s) => s.session?.files)
+  const opened = usePrOpened()
+  const pins = usePrPins()
   const { status, repo, set } = changes
-  const canChoose = native !== null && handle !== null
+  // A pull request revision is not a local repository: there is no range to choose and nothing to pick again.
+  const canChoose = native !== null && handle !== null && !opened
 
   const shown = useMemo(() => {
     if (!set) return []
@@ -231,7 +245,7 @@ export function ChangesLeft(): ReactElement {
     if (!q) return set.files
     return set.files.filter((f) => f.path.toLowerCase().includes(q) || (f.oldPath?.toLowerCase().includes(q) ?? false))
   }, [set, query])
-  const recorded = useMemo(() => recordedPaths(set?.files ?? [], touched ?? []), [set, touched])
+  const recorded = useMemo(() => (opened ? NO_PATHS : recordedPaths(set?.files ?? [], touched ?? [])), [opened, set, touched])
 
   let body: ReactElement
   if (status === 'idle' || (status === 'loading' && !set)) {
@@ -285,10 +299,16 @@ export function ChangesLeft(): ReactElement {
     )
   } else if (shown.length === 0) {
     body = (
-      <p className="empty-note">{set.files.length === 0 ? 'There are no differences between the base and the compared state.' : `No changed file matches “${query.trim()}”.`}</p>
+      <p className="empty-note">
+        {set.files.length === 0
+          ? opened
+            ? 'GitHub lists no changed files for this pull request.'
+            : 'There are no differences between the base and the compared state.'
+          : `No changed file matches “${query.trim()}”.`}
+      </p>
     )
   } else {
-    body = <ChangedList files={shown} selected={changes.file} recorded={recorded} />
+    body = <ChangedList files={shown} selected={changes.file} recorded={recorded} pins={opened ? pins.byPath : undefined} />
   }
 
   return (
@@ -302,15 +322,27 @@ export function ChangesLeft(): ReactElement {
         )}
       </div>
       <div className="changes-body" aria-busy={status === 'loading'}>
-        {repo && <RangePicker repo={repo} base={changes.base} head={changes.head} />}
+        {repo && !opened && <RangePicker repo={repo} base={changes.base} head={changes.head} />}
         {status === 'ready' && changes.error && (
           <p className="error-note" role="alert">
             {changes.error}
           </p>
         )}
-        {set?.truncated && <p className="note">The list was capped at {set.files.length} files. Use the search field to narrow it.</p>}
+        {!opened && set?.truncated && <p className="note">The list was capped at {set.files.length} files. Use the search field to narrow it.</p>}
+        {opened && opened.snapshot.listed.truncated && (
+          <p className="note" role="note">
+            A partial list: GitHub reports {plural(opened.snapshot.counts.files, 'changed file')} but lists {opened.snapshot.listed.files}. Use the search field to narrow it.
+          </p>
+        )}
         {body}
-        {set && (
+        {set && opened && (
+          <p className="note changes-foot">
+            A pinned pull request revision, not this session: base <code>{shortSha(opened.snapshot.baseSha)}</code> to head <code>{shortSha(opened.snapshot.headSha)}</code>
+            {opened.snapshot.mergeBaseSha && opened.snapshot.mergeBaseSha !== opened.snapshot.baseSha ? <>, merge base <code>{shortSha(opened.snapshot.mergeBaseSha)}</code></> : null}. Files and counts are what GitHub listed.
+            {pins.byPath.size > 0 && ' A pin marks a file with review threads loaded from GitHub.'}
+          </p>
+        )}
+        {set && !opened && (
           <p className="note changes-foot">
             Compared with the merge base <code>{shortSha(set.mergeBaseSha)}</code>, as a pull request would be.
             {changes.head === WORKTREE_HEAD ? ' Includes uncommitted and untracked files.' : ''} This is the repository as it is now. It does not reconstruct the states between steps.
@@ -369,7 +401,7 @@ function useFileData(handle: string | null, compareId: string | null, path: stri
       setLoaded(hit)
       return
     }
-    const git = gitFor(handle)
+    const git = gitForPullRequest(handle, compareId)
     if (!git) {
       setLoaded({ key, status: 'error', message: 'Reading a repository needs the desktop app.' })
       return
@@ -521,18 +553,114 @@ function LinkedEvidence({ derived, path }: { derived: Derived; path: string }): 
   )
 }
 
+/** A pull request's file: the diff with its review threads pinned to lines, and every thread on the file under it. */
+type PrLine = NonNullable<PrReviewState['line']>
+
+function PrFileReview({ file, loaded, view, onView, marks, line }: { file: ChangedFile; loaded: Loaded | null; view: ReviewView; onView: (view: ReviewView) => void; marks: ReadonlyMap<string, PrLineMark>; line: PrLine | null }): ReactElement {
+  const diff = loaded?.status === 'diff' ? loaded.diff : null
+  const row = useMemo(() => (diff && line ? diffRowOf(diff, line.side, line.line) : undefined), [diff, line])
+  const dir = dirname(file.path)
+  const delta = file.additions === null ? null : { add: file.additions, del: file.deletions ?? 0 }
+
+  let main: ReactElement | null = null
+  if (loaded) {
+    if (loaded.status === 'loading') main = <p className="empty-note" role="status">Reading this file…</p>
+    else if (loaded.status === 'error') main = <p className="error-note" role="alert">{loaded.message}</p>
+    else if (loaded.status === 'diff') {
+      main = (
+        <DiffView
+          diff={loaded.diff}
+          fill
+          label={`Changes to ${file.path}`}
+          marks={marks}
+          onMark={(mark) => focusMark(mark.threads)}
+          focusRow={row}
+          focusNonce={line?.n}
+          focusLine={line ? { side: line.side, line: line.line } : null}
+        />
+      )
+    } else main = <ContentView content={loaded.content} side={view === 'base' ? 'base' : 'head'} />
+  }
+
+  return (
+    <section className="panel review pr-file" aria-label="File review">
+      <div className="review-head">
+        <button
+          type="button"
+          className="link-button review-back"
+          onClick={() => {
+            returnToList()
+            selectChangedFile(null)
+          }}
+        >
+          <Glyph name="left" size={13} /> Back to the pull request
+        </button>
+        <p className="review-path" title={file.path}>
+          {dir !== '.' && <span className="cf-dir">{dir}/</span>}
+          <strong>{basename(file.path)}</strong>
+        </p>
+        <p className="review-stats">
+          <span className="cf-status" data-status={file.status} aria-hidden="true">
+            {file.status}
+          </span>
+          <span>{STATUS_WORD[file.status]}</span>
+          {delta ? (
+            <span className="review-delta">
+              <span className="add">+{delta.add}</span> <span className="del">−{delta.del}</span>
+            </span>
+          ) : (
+            <span className="review-from">no line counts from GitHub</span>
+          )}
+          {file.oldPath && <span className="review-from">from {file.oldPath}</span>}
+        </p>
+        <div className="segmented" role="group" aria-label="Show">
+          <button type="button" aria-pressed={view === 'diff'} onClick={() => onView('diff')}>
+            Changes
+          </button>
+          <button type="button" aria-pressed={view === 'base'} onClick={() => onView('base')}>
+            Base
+          </button>
+          <button type="button" aria-pressed={view === 'head'} onClick={() => onView('head')}>
+            Head
+          </button>
+        </div>
+      </div>
+
+      <div className="review-view">{main}</div>
+      {line && diff && !diff.binary && row === undefined && (
+        <p className="pr-line-note" role="status">
+          {line.side === 'LEFT' ? 'Base' : 'Head'} line {line.line} is not in the diff TRACE loaded, so it cannot be shown here. {diff.truncated ? 'The diff was cut short. ' : ''}The thread below has the discussion.
+        </p>
+      )}
+      <FileThreads path={file.path} />
+    </section>
+  )
+}
+
 export function ChangesRight({ derived, review }: { derived: Derived; review: ReviewModel | null }): ReactElement {
   const changes = useTrace((s) => s.changes)
   const handle = useTrace((s) => s.handle)
+  const opened = usePrOpened()
+  const line = useTrace((s) => s.pr.line)
   const [view, setView] = useState<ReviewView>('diff')
   const { set } = changes
   const file = set?.files.find((f) => f.path === changes.file) ?? null
+  const marks = useLineMarks(opened && file ? file.path : null)
   const loaded = useFileData(handle, set?.compareId ?? null, file?.path ?? null, view)
-  const touch = useMemo(() => (file ? summarize(derived.steps, file.path) : null), [derived.steps, file])
+  // A pull request revision has no recorded steps; the open session's steps say nothing about it.
+  const touch = useMemo(() => (file && !opened ? summarize(derived.steps, file.path) : null), [derived.steps, file, opened])
+  const fileLine = line && file && line.path === file.path ? line : null
+  const stamp = fileLine?.n ?? 0
 
-  if ((!file || !touch) && review) return <ReviewPanel model={review} derived={derived} />
-  if (!file || !touch) {
-    return (
+  // Choosing a thread or a pin shows its line, so the diff returns even if the base or head text was showing.
+  useEffect(() => {
+    if (stamp > 0) setView('diff')
+  }, [stamp])
+
+  const unselected = (): ReactElement =>
+    review ? (
+      <ReviewPanel model={review} derived={derived} />
+    ) : (
       <section className="panel review" aria-label="File review">
         <div className="panel-head">
           <h2>File review</h2>
@@ -542,7 +670,9 @@ export function ChangesRight({ derived, review }: { derived: Derived; review: Re
         </p>
       </section>
     )
-  }
+  if (!file) return unselected()
+  if (opened) return <PrFileReview file={file} loaded={loaded} view={view} onView={setView} marks={marks} line={fileLine} />
+  if (!touch) return unselected()
 
   const openSource = (): void => {
     const target = touch.lastEdit >= 0 ? touch.lastEdit : touch.firstRead

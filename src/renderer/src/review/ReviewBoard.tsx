@@ -6,16 +6,20 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { fitLabel, fitView, focusView, zoomAt, type Box, type Pt, type View } from '@core/arch/scene'
 import { plural } from '@core/format'
 import { basename } from '@core/paths'
+import type { PrThread } from '@core/pr'
 import { BEAT_INFO, CHANGE_INFO, type AreaFile, type Beat, type Review } from '@core/review'
 import { beatNotes, requestLine, type DialogueLine } from '@core/dialogue'
+import { sumPins, type PrPin } from '@core/prFeedback'
 import { CARD, chapterRoute, ISLAND_HEIGHT, islandTop, project, type Board, type Island } from '@core/reviewBoard'
 import { selectChangedFile } from '../actions'
 import { DialogueAnnouncer, DialogueBox } from '../components/Dialogue'
 import { Glyph, type GlyphName } from '../components/glyphs'
 import { useDerived } from '../derived'
 import { useDialogue, useLineAt } from '../dialogue'
+import { pinKind, pinWords, type PinKind } from '../pr/parts'
+import { usePrPins, useVisibleThreads } from '../pr/usePr'
 import { paintAvatarSheet, type Mood } from '../scene/paint'
-import { reducedMotion, useTrace } from '../store'
+import { reducedMotion, useTrace, type PrFeed } from '../store'
 import { ensureReviewMap, pickBeat, pickReview, setReviewCenter, useCurrentBeat, type ReviewModel } from './model'
 
 const ZOOM_STEP = 1.3
@@ -23,6 +27,7 @@ const ZOOM_STEP = 1.3
 const DIALOGUE_STRIP = 112
 const DRAG_SLOP = 4
 const FOLDER_TIERS = ['interface', 'bridge', 'services', 'shared'] as const
+const NO_LINES: DialogueLine[] = []
 
 export const BEAT_GLYPH: Record<Beat['kind'], GlyphName> = {
   request: 'bubble',
@@ -58,8 +63,9 @@ function moodOf(beat: Beat | undefined): Mood {
   return 'idle'
 }
 
-function fileLabel(file: AreaFile): string {
+function fileLabel(file: AreaFile, pin: PrPin | undefined, prMode: boolean): string {
   const what = file.kind ? CHANGE_INFO[file.kind].label : file.edits > 0 ? 'Edited in the session, not in the comparison' : 'Read in the session, not changed'
+  if (prMode) return `${file.path}: ${what}; ${pin ? pinWords(pin) : 'no loaded review thread'}`
   const rec = file.reads + file.edits > 0 ? `; recorded ${plural(file.edits, 'edit')}, ${plural(file.reads, 'read')}` : '; no recorded step names it'
   return `${file.path}: ${what}${rec}${file.failures > 0 ? `, ${plural(file.failures, 'failure')}` : ''}`
 }
@@ -97,8 +103,33 @@ function PaperDefs(): ReactElement {
   )
 }
 
+/** A thread pin standing on the paper. The shape says who wrote the threads, the fill whether any is open, a dashed edge that none has a line on this revision. */
+function PinMark({ pin, cx, cy, r }: { pin: PrPin; cx: number; cy: number; r: number }): ReactElement {
+  const kind: PinKind = pinKind(pin)
+  const count = pin.total > 9 ? '9+' : pin.total > 1 ? String(pin.total) : ''
+  let shape: ReactElement
+  if (kind === 'copilot') {
+    const k = r * 1.3
+    shape = <polygon points={pts([{ x: cx, y: cy - k }, { x: cx + k, y: cy }, { x: cx, y: cy + k }, { x: cx - k, y: cy }])} />
+  } else if (kind === 'bot') {
+    shape = <rect x={cx - r} y={cy - r} width={r * 2} height={r * 2} rx={r * 0.35} />
+  } else {
+    shape = <circle cx={cx} cy={cy} r={r} />
+  }
+  return (
+    <g className="rc-pin" data-kind={kind} data-state={pin.open > 0 ? 'open' : 'resolved'} data-stale={pin.stale === pin.total ? '' : undefined} aria-hidden="true">
+      {shape}
+      {count && (
+        <text x={cx} y={cy + r * 0.4} textAnchor="middle" style={{ fontSize: r * 1.2 }}>
+          {count}
+        </text>
+      )}
+    </g>
+  )
+}
+
 /** One upright cutout. The silhouette, not only the colour, says what happened to the file. */
-function Card({ file, at, selected, onOpen }: { file: AreaFile; at: Pt; selected: boolean; onOpen: () => void }): ReactElement {
+function Card({ file, at, selected, pin, prMode, onOpen }: { file: AreaFile; at: Pt; selected: boolean; pin: PrPin | undefined; prMode: boolean; onOpen: () => void }): ReactElement {
   const { w, h } = CARD
   const x = at.x
   const y = at.y - h
@@ -129,19 +160,20 @@ function Card({ file, at, selected, onOpen }: { file: AreaFile; at: Pt; selected
   const named = file.reads + file.edits > 0
   // A cutout is never glued on perfectly straight: a small fixed tilt about its foot, seeded by the path.
   const tilt = `rotate(${((wobble(file.path) - 0.5) * 5).toFixed(2)} ${x + w / 2} ${at.y})`
+  const label = fileLabel(file, pin, prMode)
   return (
     <g
       className="rc"
       data-kind={kind}
       data-selected={selected || undefined}
       role={file.change ? 'button' : 'img'}
-      aria-label={fileLabel(file)}
+      aria-label={label}
       onClick={(e) => {
         e.stopPropagation()
         onOpen()
       }}
     >
-      <title>{fileLabel(file)}</title>
+      <title>{label}</title>
       <ellipse className="rc-shadow" cx={x + w / 2 + 2} cy={at.y + 1} rx={w / 2 + 2} ry={2.4} />
       <g transform={tilt}>
         <g className="rc-drop" transform="translate(1.8 1.6)">
@@ -156,6 +188,7 @@ function Card({ file, at, selected, onOpen }: { file: AreaFile; at: Pt; selected
         </text>
         {named && <circle className="rc-named" cx={x + 3.5} cy={y + h - 3.5} r={2} />}
         {file.failures > 0 && <circle className="rc-fail" cx={x + w - 3} cy={y + 3} r={2.6} />}
+        {pin && <PinMark pin={pin} cx={x + 3.8} cy={y + 3.8} r={3.4} />}
       </g>
     </g>
   )
@@ -168,6 +201,8 @@ function IslandShape({
   index,
   tabStop,
   state,
+  pins,
+  areaPin,
   openFile,
   onKey
 }: {
@@ -177,6 +212,10 @@ function IslandShape({
   index: number
   tabStop: boolean
   state: { selected: boolean; lit: boolean; dim: boolean; file: string | null }
+  /** Review thread pins per changed file when a pull request is open; null for a local session. */
+  pins: ReadonlyMap<string, PrPin> | null
+  /** The pins of every file in this area, summed. */
+  areaPin: PrPin | undefined
   openFile: (file: AreaFile, island: Island) => void
   onKey: (e: KeyboardEvent<SVGGElement>, index: number) => void
 }): ReactElement {
@@ -222,8 +261,18 @@ function IslandShape({
       </g>
     )
   }
-  const counts = area.changed > 0 ? `${area.changed} changed` : area.edits > 0 ? plural(area.edits, 'edit') : plural(area.reads, 'read')
-  const label = `${area.label}: ${plural(area.changed, 'changed file')}, ${plural(area.edits, 'recorded edit')}, ${plural(area.reads, 'recorded read')}, ${plural(area.beats.length, 'beat')}${area.failures > 0 ? `, ${plural(area.failures, 'failure')}` : ''}`
+  const prMode = pins !== null
+  const counts = prMode
+    ? `${area.changed} changed${areaPin ? ` · ${plural(areaPin.total, 'thread')}` : ''}`
+    : area.changed > 0
+      ? `${area.changed} changed`
+      : area.edits > 0
+        ? plural(area.edits, 'edit')
+        : plural(area.reads, 'read')
+  const label = prMode
+    ? `${area.label}: ${plural(area.changed, 'changed file')}; ${areaPin ? pinWords(areaPin) : 'no loaded review thread'}`
+    : `${area.label}: ${plural(area.changed, 'changed file')}, ${plural(area.edits, 'recorded edit')}, ${plural(area.reads, 'recorded read')}, ${plural(area.beats.length, 'beat')}${area.failures > 0 ? `, ${plural(area.failures, 'failure')}` : ''}`
+  const corner = P(x + w - 7, H, z + d - 3)
   return (
     <g
       className="ri"
@@ -257,9 +306,12 @@ function IslandShape({
           file={slot.file}
           at={P(slot.x, H, slot.z)}
           selected={state.file === slot.file.path}
+          pin={pins?.get(slot.file.path)}
+          prMode={prMode}
           onOpen={() => openFile(slot.file, island)}
         />
       ))}
+      {areaPin && <PinMark pin={areaPin} cx={corner.x} cy={corner.y} r={5.4} />}
       {island.more > 0 && (
         <text className="ri-more" x={P(x + w - 6, H, z + 8).x} y={P(x + w - 6, H, z + 8).y} textAnchor="end">
           +{island.more} more
@@ -322,12 +374,28 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
   const changes = useTrace((s) => s.changes)
   const demo = useTrace((s) => s.session?.source.kind === 'demo')
   const map = useTrace((s) => s.archMap.map)
+  const prOpened = useTrace((s) => s.pr.opened)
+  const prMode = prOpened !== null
+  const prPins = usePrPins()
+  const threadFeed = useTrace((s) => s.pr.threads)
+  const visible = useVisibleThreads()
   const current = useCurrentBeat(review)
 
   useEffect(() => {
     ensureReviewMap()
   }, [changes.status, changes.set])
 
+  // Pins sit on cards and, summed per area, on islands. They count the loaded threads that pass the filters.
+  const pins = prMode ? prPins.byPath : null
+  const areaPins = useMemo(() => {
+    const out = new Map<string, PrPin>()
+    if (!pins || pins.size === 0) return out
+    for (const area of review.areas) {
+      const sum = sumPins(area.files.map((f) => pins.get(f.path)))
+      if (sum.total > 0) out.set(area.key, sum)
+    }
+    return out
+  }, [pins, review])
   const wrap = useRef<HTMLDivElement | null>(null)
   const svg = useRef<SVGSVGElement | null>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -339,9 +407,12 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
     return () => observer.disconnect()
   }, [])
   const derived = useDerived()
-  const lines = useDialogue()
+  const sessionLines = useDialogue()
+  // A pull request revision has no recorded dialogue: nothing the open session said is shown over it.
+  const lines = prMode ? NO_LINES : sessionLines
   const notes = useMemo(() => beatNotes(lines, review.beats), [lines, review])
-  const playLine = useLineAt(derived.order)
+  const sessionLine = useLineAt(derived.order)
+  const playLine = prMode ? null : sessionLine
   const aspect = size.w > 0 && size.h > 0 ? size.w / size.h : 1.6
   // With dialogue, the board is fitted above a strip at the bottom, so the box does not cover islands until you pan.
   const strip = lines.length > 0 && size.h > DIALOGUE_STRIP * 2.2 ? DIALOGUE_STRIP : 0
@@ -474,8 +545,15 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
   const tierOf = (island: Island, n: number): string =>
     island.node >= 0 && map ? (map.nodes[island.node]?.tier ?? 'shared') : island.area ? FOLDER_TIERS[n % FOLDER_TIERS.length] : 'quality'
 
-  const placeNote =
-    placement === 'map'
+  const placeNote = prMode
+    ? placement === 'map'
+      ? 'Islands are placed by the architecture map of the pull request head.'
+      : placement === 'map-loading'
+        ? 'Grouped by folder while the architecture map of the pull request head is read.'
+        : prOpened.snapshot.architecture.available
+          ? 'Grouped by folder. No architecture map of the pull request head is available.'
+          : 'Grouped by folder. Choose a local clone to place areas by the architecture map.'
+    : placement === 'map'
       ? 'Islands are placed by the architecture map of the compared head; parts no recorded step or change touched stay muted.'
       : placement === 'map-loading'
         ? 'Grouped by folder while the architecture map of the compared head is read.'
@@ -485,17 +563,19 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
 
   const empty = board.islands.every((i) => !i.area)
   return (
-    <section className="stage review-stage" aria-label="Review board" data-demo={demo || undefined}>
+    <section className="stage review-stage" aria-label={prMode ? 'Pull request review board' : 'Review board'} data-demo={demo || undefined}>
       <div className="map-toolbar review-toolbar">
-        <div className="segmented" role="group" aria-label="Centre view">
-          <button type="button" aria-pressed onClick={() => setReviewCenter('board')}>
-            Board
-          </button>
-          <button type="button" aria-pressed={false} onClick={() => setReviewCenter('replay')}>
-            Replay
-          </button>
-        </div>
-        <Legend />
+        {!prMode && (
+          <div className="segmented" role="group" aria-label="Centre view">
+            <button type="button" aria-pressed onClick={() => setReviewCenter('board')}>
+              Board
+            </button>
+            <button type="button" aria-pressed={false} onClick={() => setReviewCenter('replay')}>
+              Replay
+            </button>
+          </div>
+        )}
+        <Legend prMode={prMode} />
         <div className="map-toolbar-end">
           <div className="map-zoom" role="group" aria-label="Zoom">
             <button type="button" className="icon-button" aria-label="Zoom out" onClick={() => zoom(1 / ZOOM_STEP)}>
@@ -511,14 +591,23 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
         </div>
       </div>
       <p className="map-lens-note review-note">
-        {placeNote} Island height is the same everywhere; it does not rank anything.
+        {placeNote} {prMode ? `${pinNote(threadFeed, visible.length, prPins.unplaced)} ` : ''}Island height is the same everywhere; it does not rank anything.
         {board.hidden > 0 ? ` ${plural(board.hidden, 'more area')} not drawn; they are listed on the right.` : ''}
       </p>
       <div className="map-canvas review-canvas" ref={wrap} onKeyDown={onStageKey}>
         {empty ? (
           <div className="empty-state review-empty">
-            <h2>Nothing to place yet</h2>
-            <p>No changed file and no recorded file path. The journey below still shows what the session did.</p>
+            {prMode ? (
+              <>
+                <h2>No changed files to place</h2>
+                <p>GitHub lists no changed files for this pull request revision.</p>
+              </>
+            ) : (
+              <>
+                <h2>Nothing to place yet</h2>
+                <p>No changed file and no recorded file path. The journey below still shows what the session did.</p>
+              </>
+            )}
           </div>
         ) : (
           <svg
@@ -527,7 +616,7 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
             viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
             style={{ '--ts': textScale, '--ta': activeScale } as CSSProperties}
             role="group"
-            aria-label={`Review board: ${plural(review.areas.length, 'area')}${changes.set ? `, ${plural(changes.set.files.length, 'changed file')}` : ''}`}
+            aria-label={`${prMode ? 'Pull request review board' : 'Review board'}: ${plural(review.areas.length, 'area')}${changes.set ? `, ${plural(changes.set.files.length, 'changed file')}` : ''}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={endDrag}
@@ -556,25 +645,39 @@ export function ReviewStage({ model }: { model: ReviewModel }): ReactElement {
                   dim: focusing && island.area !== null && !litAreas.has(island.key),
                   file
                 }}
+                pins={pins}
+                areaPin={areaPins.get(island.key)}
                 openFile={openFile}
                 onKey={onIslandKey}
               />
             ))}
-            {!pickedArea && <Route board={board} route={route} current={avatarArea} scale={activeScale} />}
-            {avatarIsland && !pickedArea && <Avatar at={islandTop(board, avatarIsland, CARD.h + 18)} mood={moodOf(beat)} />}
+            {!prMode && !pickedArea && <Route board={board} route={route} current={avatarArea} scale={activeScale} />}
+            {!prMode && avatarIsland && !pickedArea && <Avatar at={islandTop(board, avatarIsland, CARD.h + 18)} mood={moodOf(beat)} />}
           </svg>
         )}
         <DialogueAnnouncer line={line} />
         {line && <DialogueBox key={line.id} line={line} t0={derived.t0} place="board" />}
       </div>
-      <Journey review={review} current={current} notes={notes} />
+      {!prMode && <Journey review={review} current={current} notes={notes} />}
     </section>
   )
 }
 
-function Legend(): ReactElement {
+/** What the pins cover: only the review threads loaded so far, after the filters. It says so rather than imply a full count. */
+function pinNote(feed: PrFeed<PrThread>, shown: number, unplaced: number): string {
+  const loaded = feed.items.length
+  if (feed.status === 'idle' || (feed.status === 'loading' && loaded === 0)) return 'Review threads are loading.'
+  if (feed.status === 'error' && loaded === 0) return 'Review threads could not be read, so no pins are drawn.'
+  if (loaded === 0) return 'This pull request has no inline review threads, so there are no pins.'
+  const outside = unplaced > 0 ? ` ${plural(unplaced, 'thread')} ${unplaced === 1 ? 'sits' : 'sit'} on files outside the listed changes.` : ''
+  if (feed.next !== null || loaded < feed.total) return `Pins cover the ${loaded} of ${feed.total} review threads loaded so far.${outside}`
+  if (shown < loaded) return `Pins cover ${shown} of ${loaded} review threads; the filters hide the rest.${outside}`
+  return `Pins cover all ${loaded} review threads.${outside}`
+}
+
+function Legend({ prMode }: { prMode: boolean }): ReactElement {
   return (
-    <ul className="review-legend" aria-label="Card shapes">
+    <ul className="review-legend" aria-label={prMode ? 'Card shapes and thread pins' : 'Card shapes'}>
       <li>
         <span className="lg-card" data-kind="added">+</span>
         {CHANGE_INFO.added.short}
@@ -591,14 +694,41 @@ function Legend(): ReactElement {
         <span className="lg-card" data-kind="renamed">→</span>
         {CHANGE_INFO.renamed.short}
       </li>
-      <li>
-        <span className="lg-card" data-kind="touched-read">·</span>
-        Touched only
-      </li>
-      <li>
-        <span className="lg-dot" />
-        Named by a step
-      </li>
+      {prMode ? (
+        <>
+          <li>
+            <span className="lg-pin" data-kind="copilot" data-state="open" />
+            Copilot
+          </li>
+          <li>
+            <span className="lg-pin" data-kind="bot" data-state="open" />
+            Bot
+          </li>
+          <li>
+            <span className="lg-pin" data-kind="human" data-state="open" />
+            Human
+          </li>
+          <li>
+            <span className="lg-pin" data-kind="human" data-state="resolved" />
+            Resolved
+          </li>
+          <li>
+            <span className="lg-pin" data-kind="human" data-state="open" data-stale="" />
+            No line now
+          </li>
+        </>
+      ) : (
+        <>
+          <li>
+            <span className="lg-card" data-kind="touched-read">·</span>
+            Touched only
+          </li>
+          <li>
+            <span className="lg-dot" />
+            Named by a step
+          </li>
+        </>
+      )}
     </ul>
   )
 }

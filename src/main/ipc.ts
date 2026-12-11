@@ -4,17 +4,21 @@ import { dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'el
 import type { AnalyzeInput, CodebaseMap } from '../core/arch/types'
 import { CHANNELS, type ApiResult, type LoadedSession } from '../core/api'
 import type { RepoInfo } from '../core/gitTypes'
+import type { PrOpened } from '../core/pr'
 import { analyzeInWorker } from './analysis'
 import { failure } from './apiErrors'
 import { defaultSessionRoot } from './discovery'
 import { GitError, GitService } from './git'
+import { GhCliTransport } from './github'
+import { PrService } from './pr'
 import type { SessionService } from './sessions'
 
 export function registerIpc(
   window: () => BrowserWindow | null,
   sessions: SessionService,
   git = new GitService(),
-  analyze: (input: AnalyzeInput) => Promise<CodebaseMap> = analyzeInWorker
+  analyze: (input: AnalyzeInput) => Promise<CodebaseMap> = analyzeInWorker,
+  pr: PrService = new PrService({ transport: new GhCliTransport(), git })
 ): void {
   const trusted = (event: IpcMainInvokeEvent): boolean => {
     const win = window()
@@ -108,8 +112,9 @@ export function registerIpc(
   })
 
   handle(CHANNELS.compare, (token, base, head) => git.compare(token as string, base as string, head as string))
-  handle(CHANNELS.fileDiff, (id, path) => git.diff(id as string, path as string))
-  handle(CHANNELS.fileContent, (id, path, side) => git.content(id as string, path as string, side as 'base' | 'head'))
+  // A pull-request comparison or repository is answered by the pull-request service; anything else by Git.
+  handle(CHANNELS.fileDiff, (id, path) => (pr.ownsCompare(id) ? pr.diff(id, path) : git.diff(id as string, path as string)))
+  handle(CHANNELS.fileContent, (id, path, side) => (pr.ownsCompare(id) ? pr.content(id, path, side) : git.content(id as string, path as string, side as 'base' | 'head')))
 
   // The same map requested twice at once is computed once.
   const running = new Map<string, Promise<CodebaseMap>>()
@@ -117,12 +122,30 @@ export function registerIpc(
     const key = `${String(token)}\0${String(source)}`
     let job = running.get(key)
     if (job === undefined) {
-      job = git
-        .snapshot(token as string, source as string)
-        .then(analyze)
-        .finally(() => running.delete(key))
+      const input = pr.ownsRepo(token) ? pr.snapshotInput(token, source) : git.snapshot(token as string, source as string)
+      job = input.then(analyze).finally(() => running.delete(key))
       running.set(key, job)
     }
     return job
   })
+
+  // Pull-request review reads GitHub through `gh` and never writes to it. Opening the same pull request twice at once
+  // is read once.
+  const opening = new Map<string, Promise<PrOpened>>()
+  handle(CHANNELS.openPullRequest, (reference, localToken) => {
+    const text = typeof reference === 'string' ? reference : ''
+    const token = typeof localToken === 'string' ? localToken : null
+    const key = `${text}\0${token ?? ''}`
+    let job = opening.get(key)
+    if (job === undefined) {
+      job = pr.open(text, token).finally(() => opening.delete(key))
+      opening.set(key, job)
+    }
+    return job
+  })
+  handle(CHANNELS.checkPullRequest, (id) => pr.check(id))
+  handle(CHANNELS.repinPullRequest, (id) => pr.repin(id))
+  handle(CHANNELS.loadPrFeedback, (id, stream, cursor) => pr.feedback(id, stream, cursor))
+  handle(CHANNELS.getPrDetail, (id, kind, item) => pr.detail(id, kind, item))
+  handle(CHANNELS.closePullRequest, async (id) => pr.close(typeof id === 'string' ? id : ''))
 }

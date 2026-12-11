@@ -65,6 +65,12 @@ export const API_METHODS = [
   'fileDiff',
   'fileContent',
   'analyzeCodebase',
+  'openPullRequest',
+  'checkPullRequest',
+  'repinPullRequest',
+  'loadPrFeedback',
+  'getPrDetail',
+  'closePullRequest',
   'sceneSlot',
   'reportState'
 ] as const

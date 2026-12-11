@@ -3,7 +3,7 @@
 // and turns clicks and keys into `onPick` calls.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react'
 import { findDistricts, foldMap, foldOverlay } from '@core/arch/districts'
-import type { Overlay } from '@core/arch/overlay'
+import type { Activity, Overlay } from '@core/arch/overlay'
 import {
   EDGE_STYLE,
   LENSES,
@@ -54,6 +54,16 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 /** Wide enough for "N changed" at the pin text size. */
 const pillWidth = (changed: number): number => (String(changed).length + 8) * 5.8 + 14
 
+/** With a pull request open the "This session" lens is relabelled: it shows only where the changed files sit. */
+export const PR_LENS = { label: 'This pull request', blurb: 'Which parts the changed files of the pull request sit in, matched to parts by file path.' }
+
+/** How the "This session" lens shades a part: a session's edits and reads, or with a pull request the parts holding changed files. */
+function levelOf(act: Activity | undefined, session: boolean, pullRequest: boolean): 'edit' | 'read' | 'changed' | 'none' | undefined {
+  if (!session || !act) return undefined
+  if (pullRequest) return act.changedFiles > 0 ? 'changed' : 'none'
+  return act.edits > 0 ? 'edit' : act.reads > 0 ? 'read' : 'none'
+}
+
 /** What the toolbar can ask the scene to do with its camera. */
 export interface MapCamera {
   zoom: (factor: number) => void
@@ -87,24 +97,29 @@ export interface MapToolbarProps {
   camera: MapCamera
   /** Left out when the map has no folders to fold. */
   grouping?: MapGrouping | null
+  /** A pull request is open: the session lens is relabelled "This pull request". */
+  pullRequest?: boolean
   onLens: (lens: Lens) => void
   onTilt: (tilt: TiltName) => void
   onToggleQuality: () => void
   onClearReach: () => void
 }
 
-export function MapToolbar({ map, lens, tilt, showQuality: quality, reach: trace, camera, grouping = null, onLens, onTilt, onToggleQuality, onClearReach }: MapToolbarProps): ReactElement {
+export function MapToolbar({ map, lens, tilt, showQuality: quality, reach: trace, camera, grouping = null, pullRequest = false, onLens, onTilt, onToggleQuality, onClearReach }: MapToolbarProps): ReactElement {
   const traced = trace ? map.nodes[trace.node] : undefined
   const hasQuality = map.tiers.includes('quality')
 
   return (
     <div className="map-toolbar">
       <div className="segmented" role="group" aria-label="Lens">
-        {LENSES.map((l) => (
-          <button key={l.id} type="button" aria-pressed={lens === l.id} title={l.blurb} onClick={() => onLens(l.id)}>
-            {l.label}
-          </button>
-        ))}
+        {LENSES.map((l) => {
+          const shown = pullRequest && l.id === 'session' ? PR_LENS : l
+          return (
+            <button key={l.id} type="button" aria-pressed={lens === l.id} title={shown.blurb} onClick={() => onLens(l.id)}>
+              {shown.label}
+            </button>
+          )
+        })}
       </div>
       <div className="map-toolbar-end">
         {traced && trace && (
@@ -159,8 +174,18 @@ export function MapToolbar({ map, lens, tilt, showQuality: quality, reach: trace
 }
 
 /** One line under the toolbar saying what the lens shows, and for "This session" how its activity was matched. */
-export function LensNote({ lens, overlay }: { lens: Lens; overlay: Overlay | null }): ReactElement {
+export function LensNote({ lens, overlay, pullRequest = false }: { lens: Lens; overlay: Overlay | null; pullRequest?: boolean }): ReactElement {
   const session = lens === 'session'
+  if (session && pullRequest) {
+    const total = overlay?.changedTotal ?? 0
+    const unmapped = overlay?.unmappedChanges.length ?? 0
+    return (
+      <p className="map-lens-note">
+        {PR_LENS.blurb}
+        {total > 0 && ` ${total - unmapped} of ${plural(total, 'changed file')} sit in a part of this map; the other ${unmapped} are configuration, documents or files the analysis does not read.`}
+      </p>
+    )
+  }
   const quiet = session && overlay !== null && overlay.touchedTotal === 0
   return (
     <p className="map-lens-note">
@@ -256,6 +281,8 @@ export interface MapSceneProps {
   busy?: boolean
   /** A message shown over the map, for example that the last re-analysis failed. */
   notice?: ReactNode
+  /** A pull request is open: "This session" shades the parts that hold its changed files and no recorded activity is shown. */
+  pullRequest?: boolean
   /** Rendered above the scene with the camera controls, for a toolbar and notes. */
   toolbar?: (camera: MapCamera) => ReactNode
   /** Prefix of the element ids, which differs when two scenes share a page. */
@@ -275,6 +302,7 @@ export function MapScene({
   onPick,
   busy = false,
   notice = null,
+  pullRequest = false,
   toolbar,
   idPrefix = 'map'
 }: MapSceneProps): ReactElement {
@@ -575,7 +603,7 @@ export function MapScene({
               const n = map.nodes[b.node]
               if (!n) return null
               const act = overlay?.nodes[b.node]
-              const level = !session || !act ? undefined : act.edits > 0 ? 'edit' : act.reads > 0 ? 'read' : 'none'
+              const level = levelOf(act, session, pullRequest)
               const dim = focus !== null && !focus.nodes.has(b.node)
               const district = (folded.district[b.node] ?? -1) >= 0
               return (
@@ -664,8 +692,8 @@ export function MapScene({
               const c = counts[b.node] ?? { warn: 0, all: 0 }
               const act = overlay?.nodes[b.node]
               const dim = focus !== null && !focus.nodes.has(b.node)
-              const level = !session || !act ? undefined : act.edits > 0 ? 'edit' : act.reads > 0 ? 'read' : 'none'
-              const stat = session && act ? activityText(act) : (b.stat?.text ?? '')
+              const level = levelOf(act, session, pullRequest)
+              const stat = session && act ? (pullRequest ? (act.changedFiles > 0 ? `+${act.added} −${act.removed}` : '') : activityText(act)) : (b.stat?.text ?? '')
               const changed = session && act ? act.changedFiles : 0
               const hub = n.kind === 'component' && n.fanIn >= HUB_FAN_IN ? `${n.fanIn} depend on this` : ''
               const hubWidth = hub.length * 5.8 + 16

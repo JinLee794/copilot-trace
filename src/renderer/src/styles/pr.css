@@ -1,0 +1,1130 @@
+/* Pull request review: the banner that names a pinned GitHub revision, the dialog that opens one, the change brief,
+   the review feedback list and thread pages, and the pins that mark threads on files, the board and the diff.
+   It reuses the shell, panel and provenance classes. Author kind is always a glyph, a shape and a word; open, resolved and
+   no-line-now are always a glyph and a word as well, so no state rests on colour alone. */
+
+/* Top bar button */
+
+.pr-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s,
+    color 0.12s;
+}
+
+.pr-open:hover {
+  background: var(--ink-3);
+  color: var(--text);
+}
+
+.pr-open[data-open] {
+  border-color: color-mix(in srgb, var(--lavender) 45%, var(--line));
+  background: color-mix(in srgb, var(--lavender) 13%, var(--ink-2));
+  color: var(--text);
+}
+
+@media (max-width: 1100px) {
+  .pr-open-label {
+    display: none;
+  }
+
+  .pr-open {
+    padding: 0 8px;
+  }
+}
+
+/* The dialog that opens a pull request */
+
+.pr-form {
+  display: grid;
+  gap: 14px;
+}
+
+.pr-field {
+  display: grid;
+  gap: 6px;
+}
+
+.pr-label {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.pr-input {
+  appearance: none;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  color: var(--text);
+  font: 12.5px var(--mono);
+}
+
+.pr-input::placeholder {
+  color: var(--faint);
+}
+
+.pr-input:hover {
+  border-color: color-mix(in srgb, var(--lavender-deep) 60%, var(--line));
+}
+
+.pr-input[aria-invalid='true'] {
+  border-color: rgba(239, 122, 107, 0.65);
+}
+
+.pr-parse {
+  min-height: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pr-parse[data-state='ok'] {
+  color: var(--good);
+}
+
+.pr-parse[data-state='bad'] {
+  color: #ffbcb2;
+}
+
+.pr-clone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.pr-clone-name {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font: 12px var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-working {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The banner: a pinned GitHub revision, said plainly on every view that shows one */
+
+.pr-banner {
+  --bn: var(--lavender);
+  display: grid;
+  flex-shrink: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--bn) 38%, var(--line-soft));
+  background: color-mix(in srgb, var(--bn) 7%, var(--ink-1));
+}
+
+.pr-banner[data-state='moved'] {
+  --bn: var(--amber);
+}
+
+.pr-banner[data-state='released'] {
+  --bn: var(--coral);
+}
+
+.pr-banner-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 7px 14px 7px 16px;
+  font-size: 12px;
+}
+
+.pr-banner-kind {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 7px;
+  color: var(--bn);
+  font-weight: 650;
+}
+
+.pr-banner-not {
+  padding: 1px 8px;
+  border: 1px dashed color-mix(in srgb, var(--bn) 55%, transparent);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.pr-banner-title {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-banner-title strong {
+  font-weight: 700;
+}
+
+.pr-banner-facts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-banner-facts code {
+  color: var(--text);
+}
+
+.pr-banner-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 9px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pr-banner-chip[data-state='open'] {
+  color: var(--good);
+}
+
+.pr-banner-chip[data-state='merged'] {
+  color: var(--lavender);
+}
+
+.pr-banner-chip[data-state='closed'] {
+  color: var(--coral);
+}
+
+.pr-banner-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-left: auto;
+}
+
+.pr-banner-actions .button {
+  min-height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.pr-banner-actions .pr-link {
+  margin-right: 4px;
+}
+
+.pr-banner-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 16px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pr-banner-notice > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.pr-banner-notice code {
+  color: var(--text);
+}
+
+.pr-banner-notice[data-tone='warn'] {
+  background: rgba(242, 184, 75, 0.09);
+  color: #f6d58f;
+}
+
+.pr-banner-notice[data-tone='warn'] .glyph {
+  color: var(--amber);
+}
+
+.pr-banner-notice[data-tone='warn'] code {
+  color: #fff1cf;
+}
+
+.pr-banner-notice .button {
+  flex-shrink: 0;
+  min-height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .pr-banner-title {
+    flex-basis: 100%;
+  }
+
+  .pr-banner-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
+/* The architecture tab's source line for a pull request */
+
+.pr-map-source {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pr-map-source strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+/* Who wrote it, what state it is in, when */
+
+.pr-actor {
+  --pk: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pr-actor .glyph {
+  color: var(--pk);
+}
+
+.pr-actor[data-kind='copilot'] {
+  --pk: var(--lavender);
+}
+
+.pr-actor[data-kind='bot'] {
+  --pk: var(--cornflower);
+}
+
+.pr-actor[data-kind='human'] {
+  --pk: var(--sage);
+}
+
+.pr-actor-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-kind {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 15px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--pk) 55%, transparent);
+  border-radius: 999px;
+  color: var(--pk);
+  font: 700 9px/1 var(--mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.pr-when {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pr-state-set {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.pr-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.pr-state[data-state='open'] {
+  color: var(--text);
+}
+
+.pr-state[data-state='open'] .glyph {
+  color: var(--cornflower);
+}
+
+.pr-state[data-state='resolved'] {
+  color: var(--good);
+}
+
+.pr-state[data-state='outdated'] {
+  color: var(--amber);
+}
+
+.pr-hint {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.pr-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: 12px;
+}
+
+.pr-link {
+  font-size: 12px;
+}
+
+.pr-skeleton span:nth-child(2) {
+  width: 78%;
+}
+
+.pr-skeleton span:nth-child(3) {
+  width: 55%;
+}
+
+/* Pins. Shape tells the author kind (a glyph here, a diamond, square or circle on the board), a solid fill means a thread
+   is open, a hollow one that all are resolved, and a dashed edge that none has a line on this revision. */
+
+.pr-pin {
+  --pk: var(--text);
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 5px;
+  border: 1.5px solid var(--pk);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pk) 24%, var(--ink-2));
+  color: var(--pk);
+  font: 700 10px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-pin[data-kind='copilot'] {
+  --pk: var(--lavender);
+}
+
+.pr-pin[data-kind='bot'] {
+  --pk: var(--cornflower);
+}
+
+.pr-pin[data-kind='human'] {
+  --pk: var(--sage);
+}
+
+.pr-pin[data-kind='unknown'] {
+  --pk: var(--muted);
+}
+
+.pr-pin[data-state='resolved'] {
+  background: transparent;
+}
+
+.pr-pin[data-stale] {
+  border-style: dashed;
+}
+
+.cf-row .pr-pin {
+  margin-left: auto;
+}
+
+.cf-row .pr-pin + .cf-delta {
+  margin-left: 0;
+}
+
+.rp-file-rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The pin in a diff's gutter is a button, so the discussion is one key press from the line */
+
+.diff-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  background: var(--ink-1);
+}
+
+.diff-hunk .diff-gutter {
+  background: color-mix(in srgb, var(--cornflower) 12%, var(--ink-1));
+}
+
+.diff-pin {
+  min-width: 26px;
+  height: 16px;
+  padding: 0 4px;
+  background-color: color-mix(in srgb, var(--pk) 24%, var(--ink-1));
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+
+.diff-pin[data-state='resolved'] {
+  background-color: var(--ink-1);
+}
+
+.diff-pin:hover {
+  background-color: color-mix(in srgb, var(--pk) 42%, var(--ink-1));
+}
+
+.diff-pin[aria-current='true'] {
+  box-shadow: 0 0 0 2px var(--focus);
+}
+
+/* The line a chosen thread is written on, marked in the gutter and tinted across the row, over the add or delete colour */
+.diff-row[data-focus] {
+  background-image: linear-gradient(rgba(185, 180, 245, 0.16), rgba(185, 180, 245, 0.16));
+}
+
+.diff-row[data-focus] .diff-gutter {
+  box-shadow: inset 3px 0 0 var(--lavender);
+}
+
+.pr-line-note {
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border-top: 1px solid var(--line-soft);
+  background: rgba(242, 184, 75, 0.09);
+  color: #f6d58f;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+/* Pins on the paper board */
+
+.rc-pin {
+  --pc: #4a4f6b;
+  pointer-events: none;
+}
+
+.rc-pin[data-kind='copilot'] {
+  --pc: #6a5ee0;
+}
+
+.rc-pin[data-kind='bot'] {
+  --pc: #3b6fd0;
+}
+
+.rc-pin[data-kind='human'] {
+  --pc: #3d8a58;
+}
+
+.rc-pin[data-kind='unknown'] {
+  --pc: #7a7f99;
+}
+
+.rc-pin :is(polygon, rect, circle) {
+  fill: var(--pc);
+  stroke: var(--ivory);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.rc-pin text {
+  fill: var(--ivory);
+  font-family: var(--mono);
+  font-weight: 800;
+}
+
+.rc-pin[data-state='resolved'] :is(polygon, rect, circle) {
+  fill: var(--ivory);
+  stroke: var(--pc);
+  stroke-width: 1.6;
+}
+
+.rc-pin[data-state='resolved'] text {
+  fill: var(--pc);
+}
+
+.rc-pin[data-stale] :is(polygon, rect, circle) {
+  fill: color-mix(in srgb, var(--pc) 26%, var(--ivory));
+  stroke: var(--pc);
+  stroke-width: 1.6;
+  stroke-dasharray: 2.4 1.6;
+}
+
+.rc-pin[data-stale] text {
+  fill: var(--pc);
+}
+
+.lg-pin {
+  --pc: #4a4f6b;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 11px;
+  height: 11px;
+  margin: 0 1px;
+  border: 1.5px solid var(--pc);
+  border-radius: 50%;
+  background: var(--pc);
+}
+
+.lg-pin[data-kind='copilot'] {
+  --pc: #6a5ee0;
+  border-radius: 2px;
+  transform: rotate(45deg) scale(0.82);
+}
+
+.lg-pin[data-kind='bot'] {
+  --pc: #3b6fd0;
+  border-radius: 3px;
+}
+
+.lg-pin[data-kind='human'] {
+  --pc: #3d8a58;
+}
+
+.lg-pin[data-state='resolved'] {
+  background: var(--ivory);
+}
+
+.lg-pin[data-stale] {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--pc) 26%, var(--ivory));
+}
+
+/* The panel: view switch, change brief, feedback list */
+
+.rp-body-pr {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.pr-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 12px 14px 18px;
+  overflow-y: auto;
+}
+
+.pr-views {
+  flex-shrink: 0;
+}
+
+.pr-views button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.pr-section {
+  display: grid;
+  flex-shrink: 0;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+}
+
+.pr-section > * {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.pr-section-title {
+  align-items: center;
+}
+
+.pr-section .rp-lead {
+  line-height: 1.35;
+}
+
+/* A count that notes files without line counts can outgrow the row: the counts move under the folder name instead of squeezing it. */
+.pr-section .rp-area {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.pr-section .rp-area-name {
+  flex: 1 1 12ch;
+  min-width: min(12ch, 100%);
+}
+
+.pr-section .rp-area-n {
+  margin-left: auto;
+}
+
+.pr-subtitle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.pr-route-group {
+  display: grid;
+  gap: 4px;
+}
+
+.review-panel .pr-route {
+  margin-top: 0;
+  padding-left: 30px;
+  list-style: decimal;
+}
+
+.pr-route li::marker {
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+
+.pr-description {
+  flex-shrink: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--ink-1);
+}
+
+.pr-description summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.pr-description[open] summary {
+  margin-bottom: 8px;
+}
+
+.pr-description .note,
+.pr-description .pr-hint {
+  margin-top: 8px;
+}
+
+.pr-feedback {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.pr-streams {
+  flex-shrink: 0;
+}
+
+.pr-streams button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.pr-prov {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.pr-prov .prov {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.pr-filters {
+  display: grid;
+  gap: 6px;
+}
+
+.pr-list {
+  position: relative;
+  flex: 1 1 240px;
+  min-height: 180px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--ink-1);
+  overflow: auto;
+}
+
+.pr-row {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  height: 72px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line-soft);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.pr-row:hover {
+  background: rgba(185, 180, 245, 0.07);
+}
+
+.pr-row[data-active] {
+  background: rgba(185, 180, 245, 0.05);
+}
+
+.pr-list:focus-visible .pr-row[data-active] {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.pr-row[data-current] {
+  background: var(--ink-3);
+  box-shadow: inset 0 0 0 1.5px rgba(185, 180, 245, 0.7);
+}
+
+.pr-list:focus-visible .pr-row[data-current][data-active] {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.pr-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pr-row-mid {
+  display: flex;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pr-row-where {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.pr-row-file {
+  min-width: 0;
+  overflow: hidden;
+  font: 11.5px var(--mono);
+  text-overflow: ellipsis;
+}
+
+.pr-row-line {
+  flex-shrink: 0;
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+
+.pr-row-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-count {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-more {
+  display: grid;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+/* One file: its diff, then the threads on it and the discussion of the one chosen */
+
+.pr-threads {
+  max-height: 58%;
+}
+
+.pr-threads-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pr-threads-head .sec-title {
+  margin-bottom: 0;
+}
+
+.pr-file-threads {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+}
+
+.pr-file-thread {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--ink-1);
+  text-align: left;
+}
+
+.pr-file-thread:hover {
+  background: var(--ink-3);
+}
+
+.pr-file-thread[aria-current='true'] {
+  border-color: color-mix(in srgb, var(--lavender) 70%, var(--line));
+  background: var(--ink-3);
+}
+
+.pr-file-thread-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.pr-file-thread .pr-row-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+}
+
+/* The full discussion */
+
+.pr-detail {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-width: 0;
+}
+
+.pr-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.pr-detail-head .review-back {
+  flex-basis: 100%;
+}
+
+.pr-detail-title {
+  flex: 1;
+  margin-bottom: 0;
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+.pr-detail-title:focus-visible {
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.pr-detail-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.pr-resolved-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pr-where-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pr-where-path {
+  color: var(--text);
+  font: 12px/1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.pr-anchor-note {
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--ink-1);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.pr-anchor-note[data-stale] {
+  border-color: rgba(242, 184, 75, 0.4);
+  background: rgba(242, 184, 75, 0.08);
+  color: #f3dfaa;
+}
+
+.pr-anchor-note .pr-links {
+  margin-top: 6px;
+}
+
+.pr-comments {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+
+.pr-comment {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--ink-1);
+}
+
+.pr-comment:not([data-depth='0']) {
+  border-left: 2px solid color-mix(in srgb, var(--lavender) 55%, var(--line));
+}
+
+.pr-comment[data-depth='1'] {
+  margin-left: 14px;
+}
+
+.pr-comment[data-depth='2'] {
+  margin-left: 28px;
+}
+
+.pr-comment[data-depth='3'] {
+  margin-left: 42px;
+}
+
+.pr-comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.pr-assoc {
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.pr-edited {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: italic;
+}
+
+.pr-reply-mark {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.pr-reply-mark::before {
+  content: '↳ ';
+}
+
+.pr-text {
+  max-height: 340px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--ink-0);
+  color: #d4d8ee;
+  font: 11.5px/1.6 var(--mono);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.pr-minimized summary {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pr-minimized .pr-text {
+  margin-top: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pr-open,
+  .diff-pin {
+    transition: none;
+  }
+}

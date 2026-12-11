@@ -15,6 +15,7 @@ import { Transport } from './components/Transport'
 import { useDerived } from './derived'
 import { configurePlayhead } from './playhead'
 import { withDialogueStops } from './dialogue'
+import { PrBanner } from './pr/PrBanner'
 import { ReviewStage } from './review/ReviewBoard'
 import { useReviewModel } from './review/model'
 import { Stage } from './scene/Stage'
@@ -27,6 +28,7 @@ export function App(): ReactElement {
   const reviewCenter = useTrace((s) => s.reviewCenter)
   const review = useReviewModel(tab === 'changes')
   const motion = useTrace((s) => s.motion)
+  const prOpen = useTrace((s) => s.pr.opened !== null)
 
   // CSS reads one attribute, whether the preference came from the setting or from the operating system.
   useEffect(() => {
@@ -56,9 +58,10 @@ export function App(): ReactElement {
   )
 
   return (
-    <div className="app" data-platform={native?.platform ?? 'web'} data-tab={tab}>
+    <div className="app" data-platform={native?.platform ?? 'web'} data-tab={tab} data-pr={prOpen && tab !== 'process' ? '' : undefined}>
       <TopBar />
       {tab === 'process' && <FilterBar />}
+      {tab !== 'process' && <PrBanner />}
       <main className="workspace">
         {tab === 'process' ? <LeftPanel derived={derived} /> : tab === 'map' ? <MapLeft /> : <ChangesLeft />}
         {tab === 'map' ? (
@@ -109,7 +112,7 @@ export function App(): ReactElement {
           </ErrorBoundary>
         )}
         {tab === 'process' ? <Inspector /> : tab === 'map' ? <MapRight /> : <ChangesRight derived={derived} review={review} />}
-        {tab !== 'map' && <Transport derived={derived} />}
+        {tab === 'process' || (tab === 'changes' && !prOpen) ? <Transport derived={derived} /> : null}
       </main>
       <StatusBar />
       <Dialogs />

@@ -598,12 +598,13 @@
     margin-left: auto;
   }
 
-  /* Three tabs and the search field share the top bar; the field is the part that can give. */
+  /* Three tabs, the pull request button and the search field share the top bar; the field is the part that can give. The
+     smallest window (960 px) leaves it about 100 px. */
   .tabs button {
     padding: 0 10px;
   }
 
   .search {
-    min-width: 120px;
+    min-width: 96px;
   }
 }

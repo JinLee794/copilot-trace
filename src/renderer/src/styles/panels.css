@@ -862,8 +862,9 @@
   white-space: nowrap;
 }
 
+/* The folder gives way first; a long name is cut with an ellipsis instead of running under the counts. */
 .cf-dir {
-  flex: 0 1 auto;
+  flex: 0 100 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
@@ -871,8 +872,11 @@
 }
 
 .cf-name {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   font-weight: 600;
+  text-overflow: ellipsis;
 }
 
 .cf-delta {
