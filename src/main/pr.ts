@@ -4,7 +4,7 @@
 // checks of those commits, so a pull request that moves mid-read is retried or refused and never half-bound. Everything
 // asked for afterwards (file diffs and contents, review feedback pages and details) is answered for that snapshot only,
 // by immutable commit ids. Nothing here writes to GitHub: GitHubTransport lists everything that can be sent.
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { AnalyzeInput } from '../core/arch/types'
 import { makeFileDiff } from '../core/diff'
 import type { ChangedFile, ChangeSet, ChangeStatus, FileContent, FileDiff, RepoInfo } from '../core/gitTypes'
@@ -40,6 +40,7 @@ import {
   safeUrl,
   type AnchorContext
 } from '../core/prFeedback'
+import { buildMentionContext, type MentionContext } from '../core/prMentions'
 import { GitError, type GitService } from './git'
 import { abortError, isAbortError, isAllowedHost, type GhFileEntry, type GitHubTransport } from './github'
 
@@ -201,6 +202,8 @@ interface PrRecord {
   changes: ChangeSet
   files: Map<string, ChangedFile>
   anchor: AnchorContext
+  /** What file links in pull-request-level comments are matched against; built from the file list when first needed. */
+  mentions: MentionContext | null
   /** What the renderer was sent. Later detail requests must name one of these. */
   listed: Record<PrStream, Set<string>>
   cloneToken: string | null
@@ -320,6 +323,7 @@ export class PrService {
       changes,
       files: new Map(files.map((file) => [file.path, file])),
       anchor: { headSha: meta.headSha, repoUrl: `https://${ref.host}/${ref.owner}/${ref.repo}` },
+      mentions: null,
       listed: { threads: new Set(), discussion: new Set(), reviews: new Set() },
       cloneToken: clone.architecture.available || clone.link ? (typeof localRepoToken === 'string' ? localRepoToken : null) : null,
       clone: clone.link,
@@ -370,7 +374,7 @@ export class PrService {
     if (found === null) throw new PrError('not-found', NOT_FOUND)
     if (found !== record.nodeId) throw new PrError('bad-response', 'GitHub answered for a different pull request.')
     const fetchedAt = this.now().toISOString()
-    const page = stream === 'threads' ? parseThreadsPage(data, record.anchor, fetchedAt) : parseNotesPage(stream, data, fetchedAt)
+    const page = stream === 'threads' ? parseThreadsPage(data, record.anchor, fetchedAt) : parseNotesPage(stream, data, fetchedAt, this.mentionContext(record))
     this.remember(record, stream, page.items.map((item) => item.id))
     return page
   }
@@ -389,7 +393,7 @@ export class PrService {
     const typename = get(node, '__typename')
     const expected: Record<PrDetailKind, string> = { thread: 'PullRequestReviewThread', discussion: 'IssueComment', review: 'PullRequestReview' }
     if (typename !== expected[kind]) throw new PrError('unknown-item', 'That item is not part of this pull request snapshot.')
-    const detail = kind === 'thread' ? parseThreadDetail(node, record.anchor, fetchedAt) : parseNoteDetail(kind, node, fetchedAt)
+    const detail = kind === 'thread' ? parseThreadDetail(node, record.anchor, fetchedAt) : parseNoteDetail(kind, node, fetchedAt, this.mentionContext(record))
     if (detail === null) throw new PrError('bad-response', 'GitHub sent feedback TRACE could not read.')
     return detail
   }
@@ -598,6 +602,22 @@ export class PrService {
       if (!known.has(id) && known.size >= PR_LIMITS.maxListedIds) throw new PrError('too-large', 'This pull request has more review feedback than TRACE lists at once.')
       known.add(id)
     }
+  }
+
+  /**
+   * Links in pull-request-level comments are matched against this snapshot's changed files: the base repository, and a
+   * fork's head repository, are the only repositories a link may point into. Built once, from the file list alone.
+   */
+  private mentionContext(record: PrRecord): MentionContext {
+    const { ref, snapshot } = record
+    record.mentions ??= buildMentionContext({
+      host: ref.host,
+      repos: [`${ref.owner}/${ref.repo}`, ...(snapshot.headRepository === null ? [] : [snapshot.headRepository])],
+      prNumber: ref.number,
+      files: [...record.files.values()],
+      sha256: (text) => createHash('sha256').update(text, 'utf8').digest('hex')
+    })
+    return record.mentions
   }
 
   // --- Contents ---------------------------------------------------------------------------------------------------

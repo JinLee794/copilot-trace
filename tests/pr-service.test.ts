@@ -1,5 +1,6 @@
 // PrService against an in-memory GitHub (tests/prFixtures.ts). All data is synthetic.
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { devNull, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -24,7 +25,8 @@ import {
   file,
   manyThreads,
   newWorld,
-  put
+  put,
+  type World
 } from './prFixtures'
 
 const REF = 'https://github.com/acme-synthetic/widgets/pull/7'
@@ -472,6 +474,94 @@ describe('review feedback details', () => {
   })
 })
 
+// SYNTHETIC comments. The scanner-style table has the shape bots use (a markdown link in a table row whose anchor is the
+// SHA-256 of the file path); every name, commit and link in it is invented here.
+describe('pull request comments that link to changed files', () => {
+  const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex')
+  const diffLink = (path: string, anchor: string, repo = 'acme-synthetic/widgets'): string => `https://github.com/${repo}/commit/${OLD_COMMIT}#diff-${sha256(path)}${anchor}`
+  const blobLink = (path: string, line: number, repo = 'acme-synthetic/widgets'): string => `https://github.com/${repo}/blob/${OLD_COMMIT}/${path}#L${line}`
+
+  function world(): World {
+    return newWorld({
+      files: [file('src/loader.ts', 'modified', 12, 3), file('src/widget.ts', 'added', 40, 0), file('src/renamed.ts', 'renamed', 1, 1, 'src/before.ts')],
+      discussion: [
+        {
+          id: 'IC_syn_scan',
+          author: OTHER_BOT,
+          body: ['| Secret | File |', '|---|---|', `| Synthetic | [View secret](${diffLink('src/widget.ts', 'R12')}) |`, `| Synthetic | [View secret](${diffLink('src/loader.ts', 'R157')}) |`, '| Prose only | src/loader.ts |'].join('\n')
+        },
+        { id: 'IC_syn_human', author: BOB, body: `Was this in ${blobLink('src/before.ts', 3)} before?` },
+        { id: 'IC_syn_other', author: BOB, body: `${blobLink('src/loader.ts', 3, 'other-org/widgets')} and src/loader.ts:3 and https://github.com/acme-synthetic/widgets/pull/7/files` },
+        { id: 'IC_syn_late', author: ALICE, body: `${'Synthetic filler. '.repeat(120)}${blobLink('src/widget.ts', 5)}` },
+        { id: 'IC_syn_none', author: ALICE, body: 'No links.' }
+      ],
+      reviews: [{ id: 'PRR_syn_links', author: ALICE, state: 'COMMENTED', body: `Summary mentioning ${blobLink('src/widget.ts', 40)}.` }]
+    })
+  }
+
+  const summary = (items: readonly { id: string; mentions: readonly { path: string; side: string | null; line: number | null }[] }[]): [string, string[]][] =>
+    items.map((note) => [note.id, note.mentions.map((m) => `${m.path}:${m.side ?? '-'}:${m.line ?? '-'}`)])
+
+  it('attaches the verifiable file links to the comment that holds them, and nothing else', async () => {
+    const { service } = setup(world())
+    const { snapshot } = await service.open(REF)
+    const discussion = await service.feedback(snapshot.id, 'discussion', null)
+    if (discussion.stream !== 'discussion') throw new Error('unreachable')
+    expect(summary(discussion.items)).toEqual([
+      ['IC_syn_scan', ['src/widget.ts:RIGHT:12', 'src/loader.ts:RIGHT:157']],
+      ['IC_syn_human', ['src/renamed.ts:-:3']],
+      ['IC_syn_other', []],
+      ['IC_syn_late', ['src/widget.ts:-:5']],
+      ['IC_syn_none', []]
+    ])
+    expect(discussion.items.every((note) => note.mentionsOmitted === 0)).toBe(true)
+    expect(discussion.items[1].mentions[0]).toMatchObject({ kind: 'blob', commitSha: OLD_COMMIT, previousPath: 'src/before.ts' })
+    expect(discussion.items[0].mentions[0]).toMatchObject({ kind: 'commit-diff', commitSha: OLD_COMMIT, previousPath: null, url: diffLink('src/widget.ts', 'R12') })
+    // The link in IC_syn_late sits past the 600-character excerpt: links come from the whole comment, not from what is shown.
+    expect(discussion.items[3].excerptTruncated).toBe(true)
+
+    const reviews = await service.feedback(snapshot.id, 'reviews', null)
+    if (reviews.stream !== 'reviews') throw new Error('unreachable')
+    expect(summary(reviews.items)).toEqual([['PRR_syn_links', ['src/widget.ts:-:40']]])
+  })
+
+  it('returns the same links with the full comment, and exposes nothing but verified fields', async () => {
+    const { service } = setup(world())
+    const { snapshot } = await service.open(REF)
+    await service.feedback(snapshot.id, 'discussion', null)
+    await service.feedback(snapshot.id, 'reviews', null)
+    const scan = (await service.detail(snapshot.id, 'discussion', 'IC_syn_scan')) as PrNoteDetail
+    expect(summary([scan.note])).toEqual([['IC_syn_scan', ['src/widget.ts:RIGHT:12', 'src/loader.ts:RIGHT:157']]])
+    expect(scan.note.author).toMatchObject({ kind: 'bot', login: 'syn-guard[bot]' })
+    expect(Object.keys(scan.note.mentions[0]).sort()).toEqual(['commitSha', 'endLine', 'kind', 'line', 'path', 'previousPath', 'side', 'url'])
+    const review = (await service.detail(snapshot.id, 'review', 'PRR_syn_links')) as PrNoteDetail
+    expect(summary([review.note])).toEqual([['PRR_syn_links', ['src/widget.ts:-:40']]])
+    const other = (await service.detail(snapshot.id, 'discussion', 'IC_syn_other')) as PrNoteDetail
+    expect(other.note.mentions).toEqual([])
+  })
+
+  it('counts links beyond the limit instead of listing them', async () => {
+    const many = Array.from({ length: PR_LIMITS.maxMentions + 4 }, (_, i) => blobLink('src/loader.ts', i + 1)).join('\n')
+    const { service } = setup(newWorld({ discussion: [{ id: 'IC_syn_many', author: BOB, body: many }] }))
+    const { snapshot } = await service.open(REF)
+    const page = await service.feedback(snapshot.id, 'discussion', null)
+    expect(page.items[0]).toMatchObject({ mentionsOmitted: 4 })
+    expect(page.items[0] && 'mentions' in page.items[0] ? page.items[0].mentions : []).toHaveLength(PR_LIMITS.maxMentions)
+  })
+
+  it('also accepts links into a fork’s head repository, and only for the pull request’s own repositories', async () => {
+    const w = world()
+    w.headRepo = 'syn-fork/widgets'
+    w.discussion = [
+      { id: 'IC_syn_fork', author: BOB, body: `${blobLink('src/loader.ts', 8, 'syn-fork/widgets')} ${blobLink('src/loader.ts', 9, 'third-party/widgets')}` }
+    ]
+    const { service } = setup(w)
+    const { snapshot } = await service.open(REF)
+    const page = await service.feedback(snapshot.id, 'discussion', null)
+    expect(page.items[0] && 'mentions' in page.items[0] ? page.items[0].mentions.map((m) => [m.path, m.line]) : null).toEqual([['src/loader.ts', 8]])
+  })
+})
+
 describe('file contents from GitHub', () => {
   const lines = (n: number, mark = ''): string => Array.from({ length: n }, (_, i) => `line ${i + 1}${i === 5 ? mark : ''}\n`).join('')
 
@@ -602,6 +692,63 @@ describe('file contents from GitHub', () => {
     const controller = new AbortController()
     controller.abort()
     await expect(service.diff(changes.compareId, 'src/loader.ts', controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})
+
+// SYNTHETIC fork: the head branch lives in `syn-fork/widgets`, the pull request is opened against `acme-synthetic/widgets`.
+// GitHub keeps a fork pull request's commits in the base repository, so TRACE reads everything through the base repository
+// and never through the fork (which may be private or deleted). Real-GitHub evidence for that is in tests/pr-live.test.ts.
+describe('a pull request from a fork', () => {
+  const FORK = 'syn-fork/widgets'
+  const BASE_REPO = 'acme-synthetic/widgets'
+
+  function forkWorld(overrides: Partial<World> = {}): World {
+    const w = newWorld({
+      headRepo: FORK,
+      serves: [BASE_REPO],
+      files: [file('src/loader.ts', 'modified', 1, 1), file('src/added.ts', 'added', 2, 0), file('src/gone.ts', 'removed', 0, 1)],
+      ...overrides
+    })
+    put(w, MERGE_BASE, 'src/loader.ts', 'one\ntwo\n')
+    put(w, HEAD, 'src/loader.ts', 'one\nTWO\n')
+    put(w, HEAD, 'src/added.ts', 'a\nb\n')
+    put(w, MERGE_BASE, 'src/gone.ts', 'bye\n')
+    return w
+  }
+
+  it('names the fork as the head repository and reads the merge base, diffs and file text through the base repository', async () => {
+    const { gh, service } = setup(forkWorld())
+    const { snapshot, changes } = await service.open(REF)
+    expect(snapshot.headRepository).toBe(FORK)
+    expect(snapshot.ref).toMatchObject({ owner: 'acme-synthetic', repo: 'widgets' })
+    expect(snapshot.mergeBaseSha).toBe(MERGE_BASE)
+    expect(snapshot.content.source).toBe('github-api')
+
+    const diff = await service.diff(changes.compareId, 'src/loader.ts')
+    expect(linesOf(diff, 'add')).toEqual(['TWO'])
+    expect(linesOf(diff, 'del')).toEqual(['two'])
+    expect(await service.content(changes.compareId, 'src/added.ts', 'head')).toMatchObject({ exists: true, text: 'a\nb\n' })
+    expect(await service.content(changes.compareId, 'src/gone.ts', 'base')).toMatchObject({ exists: true, text: 'bye\n' })
+
+    const reads = gh.calls.filter((call) => call.op !== 'graphql')
+    expect(reads.map((call) => call.op)).toEqual(expect.arrayContaining(['pullFiles', 'mergeBase', 'fileAt']))
+    expect(new Set(reads.map((call) => call.repo))).toEqual(new Set([BASE_REPO]))
+    expect(gh.calls.filter((call) => call.op === 'fileAt' && call.sha === HEAD).map((call) => call.path)).toEqual(expect.arrayContaining(['src/loader.ts', 'src/added.ts']))
+  })
+
+  it('does not look in the fork when the base repository cannot serve a commit, and says so instead of showing an empty diff', async () => {
+    const { gh, service } = setup(forkWorld({ serves: [FORK] }))
+    const { snapshot, changes } = await service.open(REF)
+    expect(snapshot.mergeBaseSha).toBeNull()
+    expect(snapshot.content.note).toMatch(/did not report a merge base/)
+    expect(await code(service.diff(changes.compareId, 'src/loader.ts'))).toBe('not-found')
+    expect(await code(service.content(changes.compareId, 'src/loader.ts', 'head'))).toBe('not-found')
+    expect(new Set(gh.calls.filter((call) => call.op !== 'graphql').map((call) => call.repo))).toEqual(new Set([BASE_REPO]))
+  })
+
+  it('treats a pull request whose head repository is the base repository as not from a fork', async () => {
+    const { service } = setup(newWorld())
+    expect((await service.open(REF)).snapshot.headRepository).toBe(BASE_REPO)
   })
 })
 

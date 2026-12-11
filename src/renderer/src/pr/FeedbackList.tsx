@@ -11,7 +11,7 @@ import { Glyph } from '../components/glyphs'
 import { useVirtual } from '../components/hooks'
 import { focusNote, focusThread, loadAllFeed, loadFeed, selectStream, setPrFilters, stopLoadAll } from '../prActions'
 import { useTrace, type PrFeed } from '../store'
-import { ActorBadge, PrPill, ThreadState, When, anchorShort, anchorTag, clip, kindLabelOf, noteStateWords } from './parts'
+import { ActorBadge, PrPill, ThreadState, When, anchorShort, anchorTag, clip, kindLabelOf, linkedFiles, noteStateWords } from './parts'
 
 const ROW = 72
 
@@ -48,7 +48,10 @@ function rowLabel(entry: Entry): string {
     const state = thread.resolved ? 'Resolved' : 'Open'
     return `${login(thread.opener)}, ${kindLabelOf(thread.opener)}. ${state} thread on ${where}. ${plural(thread.commentCount, 'comment')}. ${clip(thread.excerpt, 90)}`
   }
-  if (note) return `${login(note.author)}, ${kindLabelOf(note.author)}. ${noteStateWords(note)}. About the pull request, not tied to a file. ${clip(note.excerpt, 90)}`
+  if (note) {
+    const linked = linkedFiles(note)
+    return `${login(note.author)}, ${kindLabelOf(note.author)}. ${noteStateWords(note)}. About the pull request, not tied to a file by GitHub.${linked > 0 ? ` Links to ${plural(linked, 'changed file')}.` : ''} ${clip(note.excerpt, 90)}`
+  }
   return ''
 }
 
@@ -72,6 +75,7 @@ function ThreadRow({ thread }: { thread: PrThread }): ReactElement {
 }
 
 function NoteRow({ note }: { note: PrNote }): ReactElement {
+  const linked = linkedFiles(note)
   return (
     <>
       <span className="pr-row-top">
@@ -86,7 +90,14 @@ function NoteRow({ note }: { note: PrNote }): ReactElement {
           </span>
         </span>
         <span className="pr-row-where">
-          <span className="pr-row-line">about the pull request</span>
+          {linked > 0 ? (
+            <span className="pr-row-line pr-row-links" title="GitHub does not tie this comment to a file. It links to changed files; TRACE matched each link by its path.">
+              <Glyph name="link" size={11} />
+              <span className="pr-row-links-text">links to {plural(linked, 'changed file')}</span>
+            </span>
+          ) : (
+            <span className="pr-row-line">about the pull request</span>
+          )}
         </span>
       </span>
       <span className="pr-row-text">{clip(note.excerpt, 160) || 'No text'}</span>
@@ -258,7 +269,7 @@ function Filters({ stream, threads, notes }: { stream: PrStream; threads: readon
         </label>
       </div>
       <p className="pr-hint">
-        {onThreads ? 'Counts are of the threads loaded. Filters also apply to the pins on files, the board and the diff.' : 'Open and resolved apply to inline threads only. Author filters also apply to the pins on files and the board.'}
+        {onThreads ? 'Counts are of the threads loaded. Filters also apply to the pins on files, the board and the diff.' : 'Open and resolved apply to inline threads only. Author filters also apply to the pins on files and the board, and to the link chips on files.'}
       </p>
     </div>
   )

@@ -393,6 +393,18 @@
   color: var(--amber);
 }
 
+.pr-state[data-state='mention'] {
+  color: var(--text);
+}
+
+.pr-state[data-state='mention'] .glyph {
+  color: var(--cornflower);
+}
+
+.pr-state[data-state='unknown'] {
+  color: var(--muted);
+}
+
 .pr-hint {
   color: var(--muted);
   font-size: 11.5px;
@@ -464,8 +476,21 @@
   border-style: dashed;
 }
 
+/* A discussion mention is not a thread: neutral, hollow and dotted, with a link glyph, so a stale (dashed) or resolved
+   (hollow) thread pin is never mistaken for it. */
+
+.pr-pin[data-kind='mention'] {
+  --pk: var(--muted);
+  border-style: dotted;
+  background: transparent;
+}
+
 .cf-row .pr-pin {
   margin-left: auto;
+}
+
+.cf-row .pr-pin ~ .pr-pin {
+  margin-left: 4px;
 }
 
 .cf-row .pr-pin + .cf-delta {
@@ -871,6 +896,20 @@
   font: 11px var(--mono);
 }
 
+.pr-row-links {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pr-row-links-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .pr-row-text {
   display: block;
   min-width: 0;
@@ -909,6 +948,27 @@
 
 .pr-threads-head .sec-title {
   margin-bottom: 0;
+}
+
+.pr-mentions,
+.pr-note-links {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pr-mentions {
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.pr-note-links > .pr-file-threads > li {
+  display: grid;
+  gap: 4px;
+}
+
+.pr-note-links .pr-links {
+  padding: 0 2px;
 }
 
 .pr-file-threads {

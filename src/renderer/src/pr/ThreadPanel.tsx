@@ -3,16 +3,17 @@
 // the ones GitHub returned, and nothing here estimates how serious a comment is.
 import { useEffect, useMemo, useRef, type ReactElement } from 'react'
 import { plural } from '@core/format'
-import { shortSha, type PrComment, type PrNoteDetail, type PrThreadDetail } from '@core/pr'
+import { shortSha, type PrComment, type PrNote, type PrNoteDetail, type PrThreadDetail } from '@core/pr'
 import { DEFAULT_PR_FILTERS } from '@core/prFeedback'
 import { basename } from '@core/paths'
 import { Glyph } from '../components/glyphs'
-import { focusThread, loadFeed, retryDetail, setPrFilters } from '../prActions'
+import { focusMention, focusThread, loadFeed, loadMoreComments, retryComments, retryDetail, setPrFilters } from '../prActions'
 import { useTrace } from '../store'
-import { ActorBadge, CopyLink, PrPill, SourceLink, ThreadState, When, anchorShort, anchorTag, anchorWords, clip, kindLabelOf, noteStateWords } from './parts'
-import { useFileThreads } from './usePr'
+import { ActorBadge, CopyLink, MentionState, PrPill, SourceLink, ThreadState, When, anchorShort, anchorTag, anchorWords, clip, kindLabelOf, mentionLabel, mentionPlace, mentionTag, noteStateWords } from './parts'
+import { useFileMentions, useFileThreads, useMentionReach } from './usePr'
 
 const FILE_THREAD_LIMIT = 40
+const FILE_MENTION_LIMIT = 20
 const INDENT_LIMIT = 3
 
 /** GitHub's author association, as words. `NONE` carries no information, so it is not shown. */
@@ -139,6 +140,50 @@ function ThreadBody({ detail, headSha }: { detail: PrThreadDetail; headSha: stri
   )
 }
 
+/**
+ * The links in a comment that TRACE matched to a changed file. Each one opens that file with this comment under it. A link
+ * is where the comment pointed when it was written: not a thread, and not a line on the pinned revision.
+ */
+function NoteLinks({ note }: { note: PrNote }): ReactElement | null {
+  const here = useTrace((s) => s.pr.focus?.path ?? null)
+  if (note.mentions.length === 0) return null
+  return (
+    <section className="pr-note-links" aria-label="Links to changed files">
+      <div className="pr-threads-head">
+        <h4 className="sec-title">Links to changed files</h4>
+        <PrPill value="derived" />
+      </div>
+      <ul className="pr-file-threads">
+        {note.mentions.map((m) => (
+          <li key={m.url}>
+            <button
+              type="button"
+              className="pr-file-thread"
+              aria-current={here === m.path ? 'true' : undefined}
+              aria-label={`${here === m.path ? 'Shown now: ' : 'Open '}${m.path}. Points to ${mentionPlace(m)}. Resolution unknown.`}
+              onClick={() => focusMention(note, m)}
+            >
+              <span className="pr-file-thread-top">
+                <span className="pr-where-path">{m.path}</span>
+                <span className="pr-row-line">{mentionTag(m)}</span>
+              </span>
+              {m.previousPath && <span className="pr-row-text">The link names {m.previousPath}, the name this file had before a rename.</span>}
+            </button>
+            <span className="pr-links">
+              <SourceLink url={m.url}>The link as written</SourceLink>
+              <CopyLink url={m.url} label="Copy the link" />
+            </span>
+          </li>
+        ))}
+      </ul>
+      {note.mentionsOmitted > 0 && <p className="note">{plural(note.mentionsOmitted, 'more link')} to changed files {note.mentionsOmitted === 1 ? 'is' : 'are'} not listed. Read them in the comment.</p>}
+      <p className="pr-hint">
+        TRACE matched each link&apos;s file by its path, or by the SHA-256 of its path in a diff link. It did not read the commit or check the line, and GitHub does not say whether the comment&apos;s point was addressed.
+      </p>
+    </section>
+  )
+}
+
 function NoteBody({ detail }: { detail: PrNoteDetail }): ReactElement {
   const { note } = detail
   const assoc = associationWords(note.association)
@@ -153,6 +198,7 @@ function NoteBody({ detail }: { detail: PrNoteDetail }): ReactElement {
       </div>
       <p className="pr-anchor-note">
         This is about the pull request as a whole. GitHub does not tie it to a file or a line, and TRACE does not guess one from its wording.
+        {note.mentions.length > 0 && ' Links in it that TRACE can verify as changed files are listed below.'}
       </p>
       <div className="pr-comment-head">
         <ActorBadge actor={note.author} />
@@ -167,6 +213,7 @@ function NoteBody({ detail }: { detail: PrNoteDetail }): ReactElement {
       <pre className="pr-text">{detail.text || 'No text.'}</pre>
       {detail.truncated && <p className="note">Only the first part of this comment is shown. Read the rest on GitHub.</p>}
       {note.commitSha && <p className="pr-hint">Written against commit {shortSha(note.commitSha)}.</p>}
+      <NoteLinks note={note} />
       <div className="pr-links">
         <SourceLink url={note.url}>Open on GitHub</SourceLink>
         <CopyLink url={note.url} />
@@ -187,12 +234,17 @@ export function FocusedDetail({ onBack }: { onBack?: () => void }): ReactElement
   const discussion = useTrace((s) => s.pr.discussion.items)
   const reviews = useTrace((s) => s.pr.reviews.items)
   const heading = useRef<HTMLHeadingElement | null>(null)
+  const section = useRef<HTMLElement | null>(null)
   const id = focus?.id ?? null
   useEffect(() => {
     if (!id) return
-    // Choosing among the threads of one file keeps focus on that list; every other way in lands on the discussion.
+    // Choosing among the threads or mentions of one file keeps focus on that list, and only brings what opened into view;
+    // every other way in lands on the discussion.
     const active = document.activeElement
-    if (active instanceof HTMLElement && active.closest('.pr-file-threads')) return
+    if (active instanceof HTMLElement && active.closest('.pr-file-threads')) {
+      section.current?.scrollIntoView({ block: 'nearest' })
+      return
+    }
     heading.current?.focus({ preventScroll: true })
   }, [id])
 
@@ -207,7 +259,7 @@ export function FocusedDetail({ onBack }: { onBack?: () => void }): ReactElement
   const listedText = listedThread?.excerpt ?? listedNote?.excerpt ?? ''
 
   return (
-    <section className="pr-detail" aria-label={title} aria-busy={loading}>
+    <section className="pr-detail" aria-label={title} aria-busy={loading} ref={section}>
       <div className="pr-detail-head">
         {onBack && (
           <button type="button" className="link-button review-back" onClick={onBack}>
@@ -246,6 +298,87 @@ export function FocusedDetail({ onBack }: { onBack?: () => void }): ReactElement
       {value?.kind === 'note' && <NoteBody detail={value} />}
       <p className="pr-hint">GitHub&apos;s record, shown as plain text. A comment is its author&apos;s claim or question, not a confirmed defect.</p>
     </section>
+  )
+}
+
+/**
+ * Comments on the pull request that link to this file. They are mentions, not threads: the comment is its author's claim,
+ * GitHub does not say whether its point was addressed, and TRACE did not read the commit a link names or check its line. A
+ * link is found only in a comment that is loaded, so this says how much of the discussion that is.
+ */
+function FileMentions({ path }: { path: string }): ReactElement | null {
+  const { shown, hidden } = useFileMentions(path)
+  const reach = useMentionReach()
+  const focus = useTrace((s) => s.pr.focus)
+  const open = focus && focus.stream !== 'threads' && focus.path === path ? focus.id : null
+
+  const listed = useMemo(() => {
+    if (shown.length <= FILE_MENTION_LIMIT) return shown
+    const head = shown.slice(0, FILE_MENTION_LIMIT)
+    const chosen = open ? shown.find((r) => r.note.id === open) : undefined
+    return chosen && !head.includes(chosen) ? [...head, chosen] : head
+  }, [shown, open])
+
+  if (shown.length === 0 && hidden === 0 && !reach.failed && !reach.more && !reach.busy) return null
+
+  return (
+    <div className="pr-mentions">
+      <div className="pr-threads-head">
+        <h3 className="sec-title">Mentioned in the discussion</h3>
+        <PrPill value="derived" />
+      </div>
+      {shown.length > 0 && (
+        <p className="pr-hint">
+          Comments on the pull request that link to this file. They are not review threads: GitHub does not say whether their point was addressed, and TRACE did not read the commit or check the line.
+        </p>
+      )}
+      {listed.length > 0 && (
+        <ul className="pr-file-threads" aria-label={`Discussion mentions of ${basename(path)}`}>
+          {listed.map((r) => (
+            <li key={`${r.note.id} ${r.mention.url}`}>
+              <button type="button" className="pr-file-thread" aria-current={r.note.id === open ? 'true' : undefined} aria-label={mentionLabel(r)} onClick={() => focusMention(r.note, r.mention)}>
+                <span className="pr-file-thread-top">
+                  <ActorBadge actor={r.note.author} />
+                  <MentionState note={r.note} />
+                  <span className="pr-row-line">{mentionTag(r.mention)}</span>
+                </span>
+                <span className="pr-row-text">{clip(r.note.excerpt, 140) || 'No text'}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {shown.length > listed.length && <p className="note">Showing {listed.length} of {shown.length} mentions of this file.</p>}
+      {hidden > 0 && (
+        <p className="note">
+          The author filter hides {plural(hidden, 'mention')} of this file.{' '}
+          <button type="button" className="link-button" onClick={() => setPrFilters(DEFAULT_PR_FILTERS)}>
+            Show all
+          </button>
+        </p>
+      )}
+      {reach.failed ? (
+        <div className="error-note" role="alert">
+          The discussion could not be read in full, so links to this file may be missing.
+          <div className="state-actions">
+            <button type="button" className="button" onClick={retryComments}>
+              Try again
+            </button>
+          </div>
+        </div>
+      ) : reach.busy ? (
+        <p className="pr-hint" role="status">
+          Reading the discussion for links to this file.
+        </p>
+      ) : reach.more ? (
+        <p className="note">
+          {reach.loaded} of {plural(reach.total, 'comment and review summary', 'comments and review summaries')} loaded, so links to this file in the rest are not shown.{' '}
+          <button type="button" className="link-button" onClick={loadMoreComments}>
+            Load more
+          </button>
+        </p>
+      ) : null}
+    </div>
   )
 }
 
@@ -349,7 +482,8 @@ export function FileThreads({ path }: { path: string }): ReactElement {
         </p>
       )}
       {loaded > 0 && listed.length > 0 && !open && <p className="pr-hint">Choose a thread to read it here, or a pin in the diff.</p>}
-      {open && focus?.path === path && <FocusedDetail />}
+      <FileMentions path={path} />
+      {focus && focus.path === path && <FocusedDetail />}
     </div>
   )
 }

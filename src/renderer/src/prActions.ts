@@ -5,7 +5,7 @@
 import type { ApiResult } from '@core/api'
 import { plural } from '@core/format'
 import type { RepoInfo } from '@core/gitTypes'
-import { shortSha, type PrDetailKind, type PrFeedbackPage, type PrNote, type PrOpened, type PrStream, type PrThread } from '@core/pr'
+import { shortSha, type PrDetailKind, type PrFeedbackPage, type PrFileMention, type PrNote, type PrOpened, type PrStream, type PrThread } from '@core/pr'
 import { buildPathIndex, threadTarget, type PrFilters } from '@core/prFeedback'
 import { forgetRepositoryLookup, openChanges } from './actions'
 import { native } from './bridge'
@@ -188,7 +188,10 @@ function adopt(opened: PrOpened, switchTab: boolean): void {
   })
   if (previous && previous.snapshot.id !== snapshot.id) void native?.closePullRequest(previous.snapshot.id)
   void loadFeed('threads')
-  if (stream !== 'threads') void loadFeed(stream)
+  // A comment that links to a changed file is a discussion comment or a review summary, so their first pages load with the
+  // threads. It is one bounded page of each; the rest load on request.
+  if (snapshot.feedback.discussion > 0) void loadFeed('discussion')
+  if (snapshot.feedback.reviews > 0) void loadFeed('reviews')
   if (snapshot.architecture.available) void analyzeMap(opened.repo, snapshot.headSha)
 }
 
@@ -364,7 +367,7 @@ export function focusMark(threadIds: readonly string[]): void {
   focusThreadId(threadIds[(at + 1) % threadIds.length])
 }
 
-/** Opens a discussion comment or a review summary. These belong to the pull request, never to a file. */
+/** Opens a discussion comment or a review summary. Without a link to a changed file it belongs to the pull request, never to a file. */
 export function focusNote(note: PrNote): void {
   const { changes, pr } = getState()
   const stream: PrStream = note.kind === 'review' ? 'reviews' : 'discussion'
@@ -374,6 +377,37 @@ export function focusNote(note: PrNote): void {
     announce: note.kind === 'review' ? 'Opened a review summary' : 'Opened a discussion comment'
   })
   void loadDetail(note.kind, note.id)
+}
+
+/**
+ * Opens a discussion comment or review summary from one link it holds to a changed file: the file is selected and the
+ * comment's text opens under it. A mention is where the comment pointed when it was written, so it sets no diff line, scrolls
+ * nowhere and draws no pin. It is not a thread, and nothing says the comment's point was addressed.
+ */
+export function focusMention(note: PrNote, mention: PrFileMention): void {
+  const { changes, pr } = getState()
+  if (!pr.opened) return
+  const stream: PrStream = note.kind === 'review' ? 'reviews' : 'discussion'
+  setState({
+    changes: { ...changes, file: mention.path },
+    pr: { ...pr, view: 'feedback', stream, focus: { stream, id: note.id, path: mention.path }, line: null },
+    announce: `Opened ${note.kind === 'review' ? 'a review summary' : 'a discussion comment'} that links to ${mention.path}. Resolution unknown.`
+  })
+  if (pr.detail.id !== note.id || pr.detail.status !== 'ready') void loadDetail(note.kind, note.id)
+}
+
+/** Links are only found in comments that are loaded, so this reads the next page of each comment stream that has one. */
+export function loadMoreComments(): void {
+  const { discussion, reviews } = getState().pr
+  if (discussion.next !== null) void loadFeed('discussion', true)
+  if (reviews.next !== null) void loadFeed('reviews', true)
+}
+
+/** Reads a comment stream that failed again, from its first page or from where it stopped. */
+export function retryComments(): void {
+  const { discussion, reviews } = getState().pr
+  if (discussion.status === 'error') void loadFeed('discussion', discussion.items.length > 0 && discussion.next !== null)
+  if (reviews.status === 'error') void loadFeed('reviews', reviews.items.length > 0 && reviews.next !== null)
 }
 
 /** Goes back to the list. A file that was opened for the thread stays selected. */

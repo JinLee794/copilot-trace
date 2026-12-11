@@ -113,6 +113,8 @@ export const PR_LIMITS = {
   maxSnapshots: 4,
   /** Server-listed feedback ids remembered per snapshot (they authorize later detail requests). */
   maxListedIds: 20000,
+  /** File links kept from one pull-request-level comment; the rest are counted, not listed. */
+  maxMentions: 25,
   /** File versions kept per snapshot when contents come from GitHub. */
   sideMemo: 16
 } as const
@@ -262,7 +264,29 @@ export interface PrComment {
   originalCommitSha: string | null
 }
 
-/** A pull-request-level record. It is never attached to a file unless a review thread says so. */
+/**
+ * An explicit GitHub link inside a pull-request-level comment that names one of this pull request's changed files. It is
+ * what the comment's author linked, not a review thread: it has no resolution, no current line and no place on the diff.
+ * TRACE did not read the commit and does not know whether the link is true; the commit need not belong to this pull request.
+ */
+export interface PrFileMention {
+  /** The link as it opens: absolute https, no credentials. */
+  url: string
+  /** `blob`: a permalink to a file at a commit. `commit-diff`: a commit's diff, with the file named by the SHA-256 of its path. */
+  kind: 'blob' | 'commit-diff'
+  /** The full commit id in the link. */
+  commitSha: string
+  /** The changed file the link names, as this revision lists it. */
+  path: string
+  /** What the link called the file when that was its name before a rename in this pull request; otherwise null. */
+  previousPath: string | null
+  /** The side of the commit diff the link's line is on (`LEFT` before, `RIGHT` after); null for a blob link or no line. */
+  side: 'LEFT' | 'RIGHT' | null
+  line: number | null
+  endLine: number | null
+}
+
+/** A pull-request-level record. It is attached to no file; `mentions` only lists files its text links to, verbatim. */
 export interface PrNote {
   id: string
   kind: 'discussion' | 'review'
@@ -279,6 +303,10 @@ export interface PrNote {
   excerpt: string
   excerptTruncated: boolean
   minimized: boolean
+  /** Verifiable links to changed files found in the comment text (first `PR_LIMITS.bodyChars` characters), at most `PR_LIMITS.maxMentions`. */
+  mentions: PrFileMention[]
+  /** Verifiable links beyond the limit that were not listed. */
+  mentionsOmitted: number
 }
 
 export interface PrThreadsPage {

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent, type ReactElement } f
 import { formatOffset, plural } from '@core/format'
 import { WORKTREE_HEAD, type ChangedFile, type ChangeStatus, type FileContent, type FileDiff, type RepoInfo } from '@core/gitTypes'
 import { basename, dirname, extname, pathsMatchBySuffix } from '@core/paths'
-import { diffRowOf, type PrLineMark, type PrPin } from '@core/prFeedback'
+import { diffRowOf, type PrLineMark, type PrMentionRef, type PrPin } from '@core/prFeedback'
 import type { FileTouch, TraceStep } from '@core/types'
 import { chooseRepository, compareRange, retryChanges, selectChangedFile } from '../actions'
 import { gitForPullRequest, native } from '../bridge'
@@ -13,10 +13,10 @@ import type { Derived } from '../derived'
 import { stepLabel } from '../labels'
 import { seekPos, seekStep } from '../playhead'
 import { focusMark } from '../prActions'
-import { PinBadge, pinWords } from '../pr/parts'
+import { MentionBadge, PinBadge, mentionWords, pinWords } from '../pr/parts'
 import { returnToList } from '../pr/PrPanel'
 import { FileThreads } from '../pr/ThreadPanel'
-import { useLineMarks, usePrOpened, usePrPins } from '../pr/usePr'
+import { useLineMarks, useMentionIndex, usePrOpened, usePrPins } from '../pr/usePr'
 import { setState, useTrace, type PrReviewState } from '../store'
 import { ReviewPanel } from '../review/ReviewPanel'
 import type { ReviewModel } from '../review/model'
@@ -108,7 +108,17 @@ function recordedPaths(changed: readonly ChangedFile[], touched: readonly FileTo
   return out
 }
 
-function ChangedList({ files, selected, recorded, pins }: { files: ChangedFile[]; selected: string | null; recorded: ReadonlySet<string>; pins?: ReadonlyMap<string, PrPin> }): ReactElement {
+interface ChangedListProps {
+  files: ChangedFile[]
+  selected: string | null
+  recorded: ReadonlySet<string>
+  /** Review thread pins by path: pull request revisions only. */
+  pins?: ReadonlyMap<string, PrPin>
+  /** Discussion mentions by path: pull request revisions only. Not threads, so they are drawn as a different chip. */
+  mentions?: ReadonlyMap<string, readonly PrMentionRef[]>
+}
+
+function ChangedList({ files, selected, recorded, pins, mentions }: ChangedListProps): ReactElement {
   const virtual = useVirtual(files.length, ROW)
   const { reveal } = virtual
   const at = useMemo(() => files.findIndex((f) => f.path === selected), [files, selected])
@@ -156,6 +166,7 @@ function ChangedList({ files, selected, recorded, pins }: { files: ChangedFile[]
     const noCounts = f.binary ? 'binary' : 'no line counts'
     const word = f.untracked ? 'New, not tracked yet' : STATUS_WORD[f.status]
     const pin = pins?.get(f.path)
+    const links = mentions?.get(f.path)
     rows.push(
       <div
         key={f.path}
@@ -163,7 +174,7 @@ function ChangedList({ files, selected, recorded, pins }: { files: ChangedFile[]
         className="cf-row"
         role="option"
         aria-selected={i === at}
-        aria-label={`${word}: ${f.path}${delta ? `, ${delta.add} added, ${delta.del} removed` : `, ${noCounts}`}${pin ? `. ${pinWords(pin)}` : ''}`}
+        aria-label={`${word}: ${f.path}${delta ? `, ${delta.add} added, ${delta.del} removed` : `, ${noCounts}`}${pin ? `. ${pinWords(pin)}` : ''}${links ? `. ${mentionWords(links)}` : ''}`}
         data-status={f.status}
         data-current={i === at ? '' : undefined}
         style={{ top: i * ROW }}
@@ -184,6 +195,7 @@ function ChangedList({ files, selected, recorded, pins }: { files: ChangedFile[]
           </span>
         )}
         {pin && <PinBadge pin={pin} />}
+        {links && <MentionBadge refs={links} />}
         <span className="cf-delta" aria-hidden="true">
           {delta ? (
             <>
@@ -235,6 +247,7 @@ export function ChangesLeft(): ReactElement {
   const touched = useTrace((s) => s.session?.files)
   const opened = usePrOpened()
   const pins = usePrPins()
+  const mentions = useMentionIndex()
   const { status, repo, set } = changes
   // A pull request revision is not a local repository: there is no range to choose and nothing to pick again.
   const canChoose = native !== null && handle !== null && !opened
@@ -308,7 +321,7 @@ export function ChangesLeft(): ReactElement {
       </p>
     )
   } else {
-    body = <ChangedList files={shown} selected={changes.file} recorded={recorded} pins={opened ? pins.byPath : undefined} />
+    body = <ChangedList files={shown} selected={changes.file} recorded={recorded} pins={opened ? pins.byPath : undefined} mentions={opened ? mentions : undefined} />
   }
 
   return (
@@ -340,6 +353,7 @@ export function ChangesLeft(): ReactElement {
             A pinned pull request revision, not this session: base <code>{shortSha(opened.snapshot.baseSha)}</code> to head <code>{shortSha(opened.snapshot.headSha)}</code>
             {opened.snapshot.mergeBaseSha && opened.snapshot.mergeBaseSha !== opened.snapshot.baseSha ? <>, merge base <code>{shortSha(opened.snapshot.mergeBaseSha)}</code></> : null}. Files and counts are what GitHub listed.
             {pins.byPath.size > 0 && ' A pin marks a file with review threads loaded from GitHub.'}
+            {mentions.size > 0 && ' A link chip marks a file that a discussion comment links to. It is not a thread.'}
           </p>
         )}
         {set && !opened && (

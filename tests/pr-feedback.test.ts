@@ -1,5 +1,6 @@
 // How GitHub's review records become what TRACE shows: references, authors, anchors, pins, filters and pages.
 // All data is SYNTHETIC (see tests/prFixtures.ts): invented logins, ids, commits, paths and comments.
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { FileDiff } from '../src/core/gitTypes'
 import { parsePrReference, prKey, prWebUrl, shortSha, type PrThread } from '../src/core/pr'
@@ -12,6 +13,7 @@ import {
   diffRowOf,
   isEmptyReviewWrapper,
   lineMarksFor,
+  mentionsByPath,
   noteMatches,
   normalizeComment,
   normalizeNote,
@@ -23,6 +25,7 @@ import {
   threadMatches,
   threadTarget
 } from '../src/core/prFeedback'
+import { buildMentionContext } from '../src/core/prMentions'
 import { ALICE, BOB, FakeGitHub, HEAD, OLD_COMMIT, OTHER_BOT, REVIEWER_BOT, manyThreads, newWorld, type SynThread } from './prFixtures'
 
 const VARS = { owner: 'acme-synthetic', name: 'widgets', number: 7 }
@@ -457,6 +460,50 @@ describe('filters and counts', () => {
     expect(noteMatches(note, DEFAULT_PR_FILTERS)).toBe(true)
     expect(noteMatches(note, { author: 'bot', status: 'resolved' })).toBe(true)
     expect(noteMatches(note, { author: 'human', status: 'all' })).toBe(false)
+  })
+})
+
+describe('mentions grouped by changed file', () => {
+  const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex')
+  const ctx = buildMentionContext({
+    host: 'github.com',
+    repos: ['acme-synthetic/widgets'],
+    prNumber: 7,
+    files: [{ path: 'src/loader.ts' }, { path: 'src/widget.ts' }, { path: 'src/renamed.ts', oldPath: 'src/before.ts' }],
+    sha256
+  })
+  const repo = 'https://github.com/acme-synthetic/widgets'
+  const diff = (path: string, anchor: string): string => `${repo}/commit/${OLD_COMMIT}#diff-${sha256(path)}${anchor}`
+  const note = (id: string, kind: 'discussion' | 'review', login: string, type: string, body: string, createdAt: string) => {
+    const made = normalizeNote(kind, { id, body, createdAt, submittedAt: createdAt, author: { __typename: type, login } }, ctx)
+    if (!made) throw new Error(`synthetic note ${id} did not parse`)
+    return made
+  }
+  const notes = [
+    note('IC_late', 'discussion', 'syn-person', 'User', `Synthetic: see ${diff('src/widget.ts', 'R9')}.`, '2026-01-03T00:00:00Z'),
+    note('IC_early', 'discussion', 'syn-guard[bot]', 'Bot', `Synthetic: ${diff('src/loader.ts', 'R157')} and ${diff('src/widget.ts', 'L4')}`, '2026-01-01T00:00:00Z'),
+    note('PRR_none', 'review', 'syn-person', 'User', 'Synthetic: no links in this one.', '2026-01-02T00:00:00Z'),
+    note('PRR_old', 'review', 'syn-person', 'User', `Synthetic: ${repo}/blob/${OLD_COMMIT}/src/before.ts#L3`, '2026-01-04T00:00:00Z')
+  ]
+  const where = (map: ReturnType<typeof mentionsByPath>, path: string) => (map.get(path) ?? []).map((r) => [r.note.id, r.mention.side, r.mention.line])
+
+  it('lists each changed file’s mentions oldest comment first, in the order a comment gives its links', () => {
+    const map = mentionsByPath(notes, DEFAULT_PR_FILTERS)
+    expect([...map.keys()].sort()).toEqual(['src/loader.ts', 'src/renamed.ts', 'src/widget.ts'])
+    expect(where(map, 'src/widget.ts')).toEqual([
+      ['IC_early', 'LEFT', 4],
+      ['IC_late', 'RIGHT', 9]
+    ])
+    expect(where(map, 'src/loader.ts')).toEqual([['IC_early', 'RIGHT', 157]])
+    expect(map.get('src/renamed.ts')?.[0].mention).toMatchObject({ path: 'src/renamed.ts', previousPath: 'src/before.ts' })
+  })
+
+  it('applies the author filter but not the status filter, and skips comments with no links', () => {
+    expect([...mentionsByPath(notes, { author: 'bot', status: 'all' }).keys()].sort()).toEqual(['src/loader.ts', 'src/widget.ts'])
+    expect(where(mentionsByPath(notes, { author: 'human', status: 'all' }), 'src/widget.ts')).toEqual([['IC_late', 'RIGHT', 9]])
+    expect(mentionsByPath(notes, { author: 'copilot', status: 'all' }).size).toBe(0)
+    expect(mentionsByPath(notes, { author: 'all', status: 'resolved' }).size).toBe(3)
+    expect(mentionsByPath([], DEFAULT_PR_FILTERS).size).toBe(0)
   })
 })
 

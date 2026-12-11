@@ -45,13 +45,6 @@ function useEvidence(step: TraceStep | undefined): { refs: EvidenceRef[]; state:
   const handle = useTrace((s) => s.handle)
   const refs = useMemo(() => (step ? refsOf(step) : []), [step])
   const [state, setEvidence] = useState<EvidenceState>({ status: 'idle' })
-  // The records on screen belong to the step they were read for. Dropping them while rendering the next step, not in an
-  // effect after it, keeps a frame from showing one step's raw records under another step's title.
-  const [shownFor, setShownFor] = useState(step)
-  if (shownFor !== step) {
-    setShownFor(step)
-    setEvidence({ status: 'idle' })
-  }
 
   useEffect(() => {
     if (!step || !session || refs.length === 0) {

@@ -15,9 +15,9 @@ import { clearFocus, setPrView, showPrDialog } from '../prActions'
 import { pickReview, type ReviewModel } from '../review/model'
 import { useTrace } from '../store'
 import { FeedbackList } from './FeedbackList'
-import { PinBadge, PrPill, pinWords } from './parts'
+import { MentionBadge, PinBadge, PrPill, mentionWords, pinWords } from './parts'
 import { FocusedDetail } from './ThreadPanel'
-import { usePrPins } from './usePr'
+import { useMentionIndex, usePrPins } from './usePr'
 
 const KIND_ORDER: ChangeKind[] = ['added', 'modified', 'deleted', 'renamed', 'other']
 const ROUTE_FIRST = 25
@@ -362,6 +362,7 @@ export function PrBody({ model }: { model: ReviewModel }): ReactElement | null {
 /** One board area of the pull request: its changed files, with the review threads loaded for each. */
 export function PrAreaDetail({ area }: { area: Area }): ReactElement {
   const pins = usePrPins().byPath
+  const mentions = useMentionIndex()
   const [limit, setLimit] = useState(AREA_FIRST)
   const shown = area.files.slice(0, limit)
   const uncounted = area.files.filter((f) => f.change && (f.change.additions === null || f.change.deletions === null)).length
@@ -383,11 +384,18 @@ export function PrAreaDetail({ area }: { area: Area }): ReactElement {
       <ul className="rp-files" aria-label={`Changed files in ${area.label}`}>
         {shown.map((f) => {
           const pin = pins.get(f.path)
+          const links = mentions.get(f.path)
           const change = f.change
           const delta = change && !change.binary && change.additions !== null ? { add: change.additions, del: change.deletions ?? 0 } : null
           return (
             <li key={f.path}>
-              <button type="button" className="rp-file" onClick={() => selectChangedFile(f.path)} title={`Open the diff of ${f.path}`} aria-label={`${f.path}${pin ? `. ${pinWords(pin)}` : ''}`}>
+              <button
+                type="button"
+                className="rp-file"
+                onClick={() => selectChangedFile(f.path)}
+                title={`Open the diff of ${f.path}`}
+                aria-label={`${f.path}${pin ? `. ${pinWords(pin)}` : ''}${links ? `. ${mentionWords(links)}` : ''}`}
+              >
                 <span className="rp-kind" data-kind={f.kind ?? 'other'}>
                   {f.kind ? CHANGE_INFO[f.kind].short : '?'}
                 </span>
@@ -397,6 +405,7 @@ export function PrAreaDetail({ area }: { area: Area }): ReactElement {
                 </span>
                 <span className="rp-file-rec">
                   {pin && <PinBadge pin={pin} />}
+                  {links && <MentionBadge refs={links} />}
                   {delta ? <Delta add={delta.add} del={delta.del} /> : 'no line counts'}
                 </span>
               </button>

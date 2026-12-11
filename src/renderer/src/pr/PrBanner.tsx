@@ -30,6 +30,8 @@ export function PrBanner(): ReactElement | null {
   const { snapshot } = opened
   const live = check.result
   const busy = work.status !== 'idle'
+  // GitHub names the repository the head commit lives in. A different one is a fork: its files are still read through this repository.
+  const fork = snapshot.headRepository !== null && snapshot.headRepository.toLowerCase() !== `${snapshot.ref.owner}/${snapshot.ref.repo}`.toLowerCase() ? snapshot.headRepository : null
   const notices: Notice[] = []
 
   if (released) {
@@ -114,8 +116,9 @@ export function PrBanner(): ReactElement | null {
             base <code>{shortSha(snapshot.baseSha)}</code>
           </span>
           <span aria-hidden="true">→</span>
-          <span title={`Head ${snapshot.headSha}`}>
+          <span title={`Head ${snapshot.headSha}${fork ? ` in ${fork}` : ''}`}>
             head <code>{shortSha(snapshot.headSha)}</code>
+            {fork && <> from {fork}</>}
           </span>
           <When iso={snapshot.pinnedAt} prefix="pinned" />
           <span>

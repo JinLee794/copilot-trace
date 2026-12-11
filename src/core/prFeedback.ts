@@ -8,6 +8,7 @@ import {
   type PrAnchor,
   type PrAnchorState,
   type PrComment,
+  type PrFileMention,
   type PrNote,
   type PrNoteDetail,
   type PrNotesPage,
@@ -15,6 +16,7 @@ import {
   type PrThreadDetail,
   type PrThreadsPage
 } from './pr'
+import { extractMentions, type MentionContext } from './prMentions'
 
 type Rec = Record<string, unknown>
 
@@ -121,10 +123,12 @@ export function isEmptyReviewWrapper(raw: unknown): boolean {
   return field(raw, 'state') === 'COMMENTED' && cleanText(field(raw, 'body'), 1).text.trim() === ''
 }
 
-export function normalizeNote(kind: 'discussion' | 'review', raw: unknown): PrNote | null {
+export function normalizeNote(kind: 'discussion' | 'review', raw: unknown, mentions?: MentionContext): PrNote | null {
   const id = field(raw, 'id')
   if (!isNodeId(id)) return null
-  const body = cleanText(field(raw, 'body'), PR_LIMITS.excerptChars)
+  const body = cleanText(field(raw, 'body'), PR_LIMITS.bodyChars)
+  const excerpt = cleanText(body.text, PR_LIMITS.excerptChars)
+  const found = mentions ? extractMentions(body.text, mentions) : { mentions: [], omitted: 0 }
   return {
     id,
     kind,
@@ -136,9 +140,11 @@ export function normalizeNote(kind: 'discussion' | 'review', raw: unknown): PrNo
     association: association(field(raw, 'authorAssociation')),
     state: kind === 'review' ? asStr(field(raw, 'state'), 30) : null,
     commitSha: asSha(path(raw, 'commit', 'oid')),
-    excerpt: body.text,
-    excerptTruncated: body.truncated,
-    minimized: field(raw, 'isMinimized') === true
+    excerpt: excerpt.text,
+    excerptTruncated: excerpt.truncated,
+    minimized: field(raw, 'isMinimized') === true,
+    mentions: found.mentions,
+    mentionsOmitted: found.omitted
   }
 }
 
@@ -247,7 +253,7 @@ export function parseThreadsPage(data: unknown, ctx: AnchorContext, fetchedAt: s
   return { stream: 'threads', items, totalCount: asCount(field(connection, 'totalCount')), nextCursor: pageInfo(connection).next, fetchedAt, omitted: 0 }
 }
 
-export function parseNotesPage(stream: 'discussion' | 'reviews', data: unknown, fetchedAt: string): PrNotesPage {
+export function parseNotesPage(stream: 'discussion' | 'reviews', data: unknown, fetchedAt: string, mentions?: MentionContext): PrNotesPage {
   const kind = stream === 'reviews' ? 'review' : 'discussion'
   const connection = path(data, 'repository', 'pullRequest', stream === 'reviews' ? 'reviews' : 'comments')
   const seen = new Set<string>()
@@ -258,7 +264,7 @@ export function parseNotesPage(stream: 'discussion' | 'reviews', data: unknown, 
       omitted += 1
       continue
     }
-    const note = normalizeNote(kind, node)
+    const note = normalizeNote(kind, node, mentions)
     if (note && !seen.has(note.id)) {
       seen.add(note.id)
       items.push(note)
@@ -281,8 +287,8 @@ export function parseThreadDetail(node: unknown, ctx: AnchorContext, fetchedAt: 
   return { kind: 'thread', thread, comments, totalComments: total, truncated: total > comments.length, fetchedAt }
 }
 
-export function parseNoteDetail(kind: 'discussion' | 'review', node: unknown, fetchedAt: string): PrNoteDetail | null {
-  const note = normalizeNote(kind, node)
+export function parseNoteDetail(kind: 'discussion' | 'review', node: unknown, fetchedAt: string, mentions?: MentionContext): PrNoteDetail | null {
+  const note = normalizeNote(kind, node, mentions)
   if (!note) return null
   const body = cleanText(field(node, 'body'), PR_LIMITS.bodyChars)
   return { kind: 'note', note, text: body.text, truncated: body.truncated, fetchedAt }
@@ -443,6 +449,31 @@ export function threadMatches(thread: PrThread, filters: PrFilters): boolean {
 }
 
 export const noteMatches = (note: PrNote, filters: PrFilters): boolean => authorMatches(actorKind(note.author), filters.author)
+
+/** One link from a discussion comment or review summary to a changed file, with the record it came from. */
+export interface PrMentionRef {
+  note: PrNote
+  mention: PrFileMention
+}
+
+const byCreated = (a: PrNote, b: PrNote): number => (a.createdAt ?? '').localeCompare(b.createdAt ?? '') || a.id.localeCompare(b.id)
+
+/**
+ * The verified file links in loaded comments, grouped by the changed file they name. Only the author filter applies: a
+ * comment has no open or resolved state to filter by. Oldest comment first, and a comment's links in the order its text gives them.
+ */
+export function mentionsByPath(notes: readonly PrNote[], filters: PrFilters): Map<string, PrMentionRef[]> {
+  const out = new Map<string, PrMentionRef[]>()
+  const linking = notes.filter((n) => n.mentions.length > 0 && noteMatches(n, filters)).sort(byCreated)
+  for (const note of linking) {
+    for (const mention of note.mentions) {
+      const list = out.get(mention.path)
+      if (list) list.push({ note, mention })
+      else out.set(mention.path, [{ note, mention }])
+    }
+  }
+  return out
+}
 
 export interface PrThreadCounts {
   all: number

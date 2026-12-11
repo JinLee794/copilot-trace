@@ -70,6 +70,13 @@ export interface World {
   baseSha: string
   mergeBase: string | null
   files: GhFileEntry[]
+  /** The repository the head branch lives in, `owner/name`; defaults to the base repository. A fork pull request names another one. */
+  headRepo?: string
+  /**
+   * The repositories (`owner/name`, any case) that can serve the pull request's commits and files. A fork's commits are
+   * reachable through the base repository; a deleted or private fork cannot be read at all. Defaults to every repository.
+   */
+  serves?: string[]
   /** What the pull request record claims; defaults to the number of files. */
   changedFiles?: number
   capped?: boolean
@@ -196,6 +203,8 @@ export interface Call {
   first?: number
   path?: string
   sha?: string
+  /** The repository a REST read went to, `owner/name`. */
+  repo?: string
 }
 
 /** An in-memory GitHub that answers the way the real one does, page by page, and records everything it is asked. */
@@ -231,7 +240,7 @@ export class FakeGitHub implements GitHubTransport {
           headRefName: 'feature/widget-loader',
           baseRefOid: w.baseSha,
           headRefOid: w.headSha,
-          headRepository: { nameWithOwner: `${w.owner}/${w.repo}` },
+          headRepository: { nameWithOwner: w.headRepo ?? `${w.owner}/${w.repo}` },
           author: actor(w.author),
           createdAt: iso(0),
           updatedAt: iso(1),
@@ -293,8 +302,8 @@ export class FakeGitHub implements GitHubTransport {
     return { node: null }
   }
 
-  async pullFiles(): Promise<GhFileList> {
-    this.calls.push({ op: 'pullFiles' })
+  async pullFiles(_host: string, owner: string, repo: string): Promise<GhFileList> {
+    this.calls.push({ op: 'pullFiles', repo: `${owner}/${repo}` })
     const entries = this.world.files.slice(0, PR_LIMITS.maxFiles)
     const result = { entries: entries.map((entry) => ({ ...entry })), capped: this.world.capped ?? this.world.files.length > PR_LIMITS.maxFiles }
     this.filesRead += 1
@@ -302,14 +311,21 @@ export class FakeGitHub implements GitHubTransport {
     return result
   }
 
-  async mergeBase(_host: string, _owner: string, _repo: string, base: string, head: string): Promise<string | null> {
-    this.calls.push({ op: 'mergeBase', sha: `${base}..${head}` })
+  private serves(owner: string, repo: string): boolean {
+    const { serves } = this.world
+    return serves === undefined || serves.some((name) => name.toLowerCase() === `${owner}/${repo}`.toLowerCase())
+  }
+
+  async mergeBase(_host: string, owner: string, repo: string, base: string, head: string): Promise<string | null> {
+    this.calls.push({ op: 'mergeBase', sha: `${base}..${head}`, repo: `${owner}/${repo}` })
+    if (!this.serves(owner, repo)) return null
     const key = `${base}\0${head}`
     return this.world.mergeBases.has(key) ? (this.world.mergeBases.get(key) ?? null) : this.world.mergeBase
   }
 
-  async fileAt(_host: string, _owner: string, _repo: string, path: string, sha: string): Promise<GhFileAt> {
-    this.calls.push({ op: 'fileAt', path, sha })
+  async fileAt(_host: string, owner: string, repo: string, path: string, sha: string): Promise<GhFileAt> {
+    this.calls.push({ op: 'fileAt', path, sha, repo: `${owner}/${repo}` })
+    if (!this.serves(owner, repo)) return { kind: 'missing' }
     const content = this.world.contents.get(`${sha}\0${path}`)
     if (content === undefined) return { kind: 'missing' }
     if (content === 'other') return { kind: 'other', type: 'symlink' }

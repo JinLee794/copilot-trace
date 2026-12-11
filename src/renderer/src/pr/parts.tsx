@@ -2,8 +2,8 @@
 // on GitHub. Author kind and thread state are always shown as a glyph plus words, never as colour alone.
 import { useState, type ReactElement, type ReactNode } from 'react'
 import { formatDateTime, plural } from '@core/format'
-import type { PrActor, PrActorKind, PrNote, PrThread } from '@core/pr'
-import { actorKind, safeUrl, type PrLineMark, type PrPin } from '@core/prFeedback'
+import { shortSha, type PrActor, type PrActorKind, type PrFileMention, type PrNote, type PrThread } from '@core/pr'
+import { actorKind, safeUrl, type PrLineMark, type PrMentionRef, type PrPin } from '@core/prFeedback'
 import { copyText } from '../components/clipboard'
 import { Glyph, type GlyphName } from '../components/glyphs'
 
@@ -208,6 +208,78 @@ export function LineMarkButton({ mark, selected, onOpen }: { mark: PrLineMark; s
       <Glyph name={pinGlyph(kind)} size={11} />
       {mark.threads.length > 1 && <span>{mark.threads.length}</span>}
     </button>
+  )
+}
+
+// --- Mentions -----------------------------------------------------------------------------------------------------------
+// A discussion comment or review summary can link to a changed file with a GitHub source link. TRACE shows such a link as
+// a mention: where the comment pointed, as it was written. A mention is not a review thread. It has no open or resolved
+// state and no line on the pinned revision, so it never feeds a pin, a gutter mark or the board, and nothing here says the
+// comment is right: TRACE matched the link's file by a fixed rule and did not read the commit or check the line.
+
+const lineWords = (m: PrFileMention): string => (m.line === null ? '' : m.endLine !== null ? `lines ${m.line}–${m.endLine}` : `line ${m.line}`)
+
+const sideWords = (m: PrFileMention): string => (m.side === 'RIGHT' ? 'right side' : m.side === 'LEFT' ? 'left side' : '')
+
+/** What the link points at, in words: the commit it names (TRACE did not read it), the side of that commit's diff, the line. */
+export function mentionPlace(m: PrFileMention): string {
+  const detail = [sideWords(m), lineWords(m)].filter(Boolean).join(', ')
+  return `${m.kind === 'blob' ? 'the file' : 'the diff'} at commit ${shortSha(m.commitSha)}${detail ? `, ${detail}` : ''}`
+}
+
+/** The few characters a list row has for where a mention points. */
+export function mentionTag(m: PrFileMention): string {
+  return [shortSha(m.commitSha), sideWords(m), lineWords(m)].filter(Boolean).join(' · ')
+}
+
+export const mentionKind = (note: PrNote): string => (note.kind === 'review' ? 'Review summary mention' : 'Discussion mention')
+
+/** How many changed files a comment links to (two links to one file count once). */
+export const linkedFiles = (note: PrNote): number => new Set(note.mentions.map((m) => m.path)).size
+
+/** The full words behind a mention row: who wrote it, that its resolution is unknown, and where the link points. */
+export function mentionLabel({ note, mention }: PrMentionRef): string {
+  const who = note.author ? note.author.login : 'Account unavailable'
+  return `${who}, ${kindLabelOf(note.author)}. ${mentionKind(note)}, resolution unknown. Points to ${mentionPlace(mention)}. ${clip(note.excerpt, 90)}`
+}
+
+/** What the links sit in: discussion comments, review summaries, or (when both link to the file) the plain word. */
+function mentionNoun(refs: readonly PrMentionRef[]): string {
+  const kinds = new Set(refs.map((r) => r.note.kind))
+  if (kinds.size > 1) return 'mention'
+  return kinds.has('review') ? 'review summary mention' : 'discussion mention'
+}
+
+/** Plain words for a file's mention chip. It counts links in the comments that are loaded. */
+export function mentionWords(refs: readonly PrMentionRef[]): string {
+  const counts: Counted = { copilot: 0, bot: 0, human: 0, unknown: 0 }
+  for (const r of refs) counts[actorKind(r.note.author)] += 1
+  return `${plural(refs.length, mentionNoun(refs))} (${authorWords(counts)}), resolution unknown`
+}
+
+/** How many comments link to a file. A dotted outline and a link glyph tell it from a thread pin. Decorative: the row names the same facts. */
+export function MentionBadge({ refs }: { refs: readonly PrMentionRef[] }): ReactElement {
+  return (
+    <span className="pr-pin pr-mention-pin" data-kind="mention" title={mentionWords(refs)} aria-hidden="true">
+      <Glyph name="link" size={11} />
+      <span>{refs.length}</span>
+    </span>
+  )
+}
+
+/** What a mention is, and that nothing records whether the point it makes was addressed. */
+export function MentionState({ note }: { note: PrNote }): ReactElement {
+  return (
+    <span className="pr-state-set">
+      <span className="pr-state" data-state="mention">
+        <Glyph name="link" size={12} />
+        {mentionKind(note)}
+      </span>
+      <span className="pr-state" data-state="unknown" title="GitHub does not record whether a comment that links to a file was addressed.">
+        <Glyph name="question" size={12} />
+        Resolution unknown
+      </span>
+    </span>
   )
 }
 
