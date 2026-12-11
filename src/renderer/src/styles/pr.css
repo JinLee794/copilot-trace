@@ -497,6 +497,12 @@
   margin-left: 0;
 }
 
+/* A row with a thread pin and a link chip has little width left for its name. The extension badge only repeats the end
+   of that name, so it is the first thing to give way. */
+.cf-row:has(.pr-pin ~ .pr-pin) .ext-badge {
+  display: none;
+}
+
 .rp-file-rec {
   display: inline-flex;
   align-items: center;
