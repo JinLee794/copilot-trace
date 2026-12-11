@@ -159,11 +159,23 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Home  End', 'First or last step'],
   ['J  K', 'Previous or next notable step (a failure, question, interruption or correction); with none left, the start or the end'],
   ['F', 'Follow Copilot with the camera'],
+  ['G', 'Group the timeline: by prompt, session, agent or day, then off again'],
+  ['C', 'Collapse every timeline group except the one at the playhead'],
   ['1  2  3', 'Overview, Follow or Inspect camera'],
   ['[  ]', 'Slower or faster playback'],
   ['E', 'Show or hide raw evidence for the selected step'],
   ['/', 'Search'],
   ['?', 'This sheet']
+]
+
+const TIMELINE_SHORTCUTS: Array<[string, string]> = [
+  ['+  −  0', 'Zoom the timeline in, out, or to the whole session (with the timeline focused)'],
+  ['Ctrl  Scroll', 'Zoom at the pointer; a trackpad pinch does the same. Scroll alone pans when zoomed in'],
+  ['Click a group', 'Zoom to it and move the playhead to its first step'],
+  ['Drag the band', 'Zoom to the range you sweep out on the group band'],
+  ['Shift  Drag', 'Zoom to a swept range from anywhere on the timeline'],
+  ['↑ ↓', 'Previous or next group (with the timeline focused)'],
+  ['Esc', 'Pause playback; when paused, undo the last zoom']
 ]
 
 const REVIEW_SHORTCUTS: Array<[string, string]> = [
@@ -205,6 +217,8 @@ function HelpDialog(): ReactElement {
     <ModalShell title="Shortcuts and definitions" wide>
       <h3 className="sec-title">Keyboard</h3>
       <KeyList items={SHORTCUTS} />
+      <h3 className="sec-title">Timeline</h3>
+      <KeyList items={TIMELINE_SHORTCUTS} />
       <h3 className="sec-title">Dialogue</h3>
       <KeyList items={DIALOGUE_SHORTCUTS} />
       <h3 className="sec-title">Review board</h3>

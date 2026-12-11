@@ -424,6 +424,7 @@ async function resetDemoView() {
   if (await dialogOpen()) await page.keyboard.press('Escape')
   if (await page.$('button[aria-label="Pause"]')) await page.click('button[aria-label="Pause"]')
   if ((await tabNow()) !== 'Process') await tabButton('Process').click()
+  if ((await page.getAttribute('.timeline', 'data-group-mode')) !== 'off') await page.selectOption('select[aria-label="Group the timeline"]', 'off')
   if ((await stageData('view')) !== 'scene') await centreButton('Scene').click()
   if (await page.$('.link-button:has-text("Clear filters")')) await page.click('.link-button:has-text("Clear filters")')
   if ((await page.$eval('#trace-search', (el) => el.value)) !== '') await page.fill('#trace-search', '')
@@ -677,6 +678,65 @@ async function run() {
     equal(await speed(), '4', 'speed after ] again')
     await press('[')
     equal(await speed(), '2', 'speed after [')
+  })
+
+  await demoCheck('timeline: group by prompt, zoom to a group, go back, collapse the others, and cycle groupings by key', async () => {
+    const view = () => page.$eval('.timeline[role="slider"]', (el) => ({ ...el.dataset, height: el.clientHeight }))
+    const groupSelect = 'select[aria-label="Group the timeline"]'
+    const plain = await view()
+    equal(plain.groupMode, 'off', 'grouping before anyone asks for it')
+    assert((await page.locator('button[role="switch"]:has-text("Focus")').isDisabled()), 'Focus should wait for a grouping')
+
+    await page.selectOption(groupSelect, 'prompts')
+    const grouped = await until(view, (v) => v.groupMode === 'prompts' && Number(v.groups) > 1, 'the prompt groups to appear')
+    assert(grouped.height > plain.height, `The timeline did not grow to make room for the group band (${plain.height} to ${grouped.height}).`)
+    equal(Number(grouped.zoom), 1, 'zoom after grouping')
+
+    // A click on the group band zooms to that group and moves the playhead to its first step.
+    const box = await page.locator('.timeline[role="slider"]').boundingBox()
+    await page.mouse.click(box.x + box.width * 0.5, box.y + 38)
+    const zoomed = await until(view, (v) => Number(v.zoom) > 1.05, 'a click on the group band to zoom in')
+    assert(Number(zoomed.viewTo) - Number(zoomed.viewFrom) < Number(grouped.viewTo), 'The zoomed view still spans the whole session.')
+    const back = page.locator('button[aria-label="Back to the previous view"]')
+    assert(await back.isEnabled(), 'Back should be available after zooming to a group')
+    await back.click()
+    const restored = await until(view, (v) => Number(v.zoom) <= 1.01, 'Back to return to the whole session')
+    equal(restored.viewFrom, '0', 'left edge after Back')
+    assert(await back.isDisabled(), 'Back should be disabled with nothing left to undo')
+
+    // A swept range on the band zooms to it, and Escape on the focused timeline undoes it.
+    await page.mouse.move(box.x + box.width * 0.3, box.y + 38)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width * 0.55, box.y + 38, { steps: 6 })
+    await page.mouse.up()
+    await until(view, (v) => Number(v.zoom) > 1.05, 'a drag across the band to zoom to the range')
+    await page.focus('.timeline[role="slider"]')
+    await page.keyboard.press('Escape')
+    await until(view, (v) => Number(v.zoom) <= 1.01, 'Escape to undo the zoom')
+
+    // Focus squeezes every group but the one at the playhead.
+    await press('Home')
+    await page.click('button[role="switch"]:has-text("Focus")')
+    const focused = await until(view, (v) => v.focus === 'on' && Number(v.focusGroup) >= 0, 'Focus to collapse the other groups')
+    await page.focus('.timeline[role="slider"]')
+    await page.keyboard.press('ArrowDown')
+    const next = await until(view, (v) => Number(v.focusGroup) > Number(focused.focusGroup), 'Down to move Focus to the next group')
+    assert(Number(next.focusGroup) === Number(focused.focusGroup) + 1, 'Down should move to the very next group')
+    await page.click('button[role="switch"]:has-text("Focus")')
+    await until(view, (v) => v.focus === 'off' && v.focusGroup === '-1', 'Focus to switch off')
+
+    // G cycles the groupings and ends where it started; turning grouping off also turns Focus off.
+    const seen = []
+    for (let i = 0; i < 4; i++) {
+      await press('g')
+      seen.push((await until(view, (v) => v.groupMode !== (seen.at(-1) ?? 'prompts'), 'G to change the grouping')).groupMode)
+    }
+    equal(seen.join(','), 'sessions,agents,days,off', 'groupings after G four times')
+    await press('c')
+    await until(view, (v) => v.groupMode === 'prompts' && v.focus === 'on', 'C to start grouping by prompt with Focus on')
+    await page.selectOption(groupSelect, 'off')
+    await until(view, (v) => v.groupMode === 'off' && v.focus === 'off', 'ungrouping to turn Focus off too')
+    equal((await view()).height, plain.height, 'timeline height once ungrouped')
   })
 
   await demoCheck('playing from the start stops by itself at the recorded question', async () => {

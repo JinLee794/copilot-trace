@@ -37,7 +37,8 @@ const PATHS = {
   repo: 'M6 4.5h11a1 1 0 0 1 1 1V19H7.5A1.5 1.5 0 0 1 6 17.5zM6 17.5A1.5 1.5 0 0 1 7.5 16H18M10 8h4',
   plus: 'M12 5.5v13M5.5 12h13',
   minus: 'M5.5 12h13',
-  fit: 'M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15'
+  fit: 'M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15',
+  undo: 'M9.5 5.5L4.5 10.5l5 5M4.5 10.5H14a5.5 5.5 0 0 1 0 11h-3'
 } as const
 
 export type GlyphName = keyof typeof PATHS

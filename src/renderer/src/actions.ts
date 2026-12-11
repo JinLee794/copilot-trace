@@ -3,6 +3,7 @@
 import type { ApiResult, LoadedSession } from '@core/api'
 import { defaultFilters, type ChipId, type FilterState } from '@core/filters'
 import { WORKTREE_HEAD, type RepoInfo } from '@core/gitTypes'
+import { GROUP_MODES, nextGroupMode, type GroupMode } from '@core/groups'
 import { pathsMatchBySuffix } from '@core/paths'
 import { findStep, isQuestion } from '@core/playback'
 import type { TraceStep } from '@core/types'
@@ -94,6 +95,30 @@ export function setCameraMode(mode: CameraMode): void {
 
 export function toggleFollow(): void {
   setState({ cameraMode: getState().cameraMode === 'follow' ? 'overview' : 'follow' })
+}
+
+const groupLabel = (mode: GroupMode): string => GROUP_MODES.find((m) => m.id === mode)?.label.toLowerCase() ?? mode
+
+export function setTimelineGroup(mode: GroupMode): void {
+  setState({
+    timelineGroup: mode,
+    timelineFocus: mode === 'off' ? false : getState().timelineFocus,
+    announce: mode === 'off' ? 'Timeline ungrouped' : `Timeline grouped ${groupLabel(mode)}`
+  })
+}
+
+export function cycleTimelineGroup(): void {
+  setTimelineGroup(nextGroupMode(getState().timelineGroup))
+}
+
+/** Collapses every group but the one at the playhead. With no grouping chosen yet, it starts with prompts. */
+export function toggleTimelineFocus(): void {
+  const { timelineGroup, timelineFocus } = getState()
+  if (timelineGroup === 'off') {
+    setState({ timelineGroup: 'prompts', timelineFocus: true, announce: 'Timeline grouped by prompt, other groups collapsed' })
+    return
+  }
+  setState({ timelineFocus: !timelineFocus, announce: timelineFocus ? 'All groups expanded' : 'Other groups collapsed' })
 }
 
 /** A step worth stopping at when scanning: a failure, a question, an interruption or a correction. */

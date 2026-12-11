@@ -147,6 +147,7 @@ A file linked to a step means the log **named that path**; it doesn't establish 
 ## What works
 
 - **Process.** Replay, pause, scrub, step, change speed, follow the playhead with the camera, and jump between notable steps (failures, questions, interruptions, corrections). See the same selection as a paper diorama or a flat list; search and filter by event kind, failures, quiet gaps and file types. The inspector shows sanitized raw evidence with line and byte references, and the import report calls out malformed, oversized and unsupported records.
+- **Zooming a busy session.** Zoom the timeline with `+` `−` `0`, `Ctrl` + scroll or a pinch. Group it **by prompt, session, agent or day**: a band above the lanes shows each group, with a mark where one had failures or questions. Click a group to zoom to it, drag across the band (or hold `Shift` and drag anywhere) to zoom to a range, and use **Back** or `Esc` (while paused) to undo. **Focus** squeezes every group but the one at the playhead, so that one gets the room; click a squeezed group to open it. When steps are too narrow for a chip, each pixel column is drawn as a density strip (brightness is how many steps share it, a coral stub is the share that failed) instead of overpainted chips. Groups are only a way to read the recorded steps. A session counts as resumed at a recorded resume marker, or after an hour with no records.
 - **Story dialogue.** The kickoff request and each later request are said by a profile cutout; the Copilot cutout says about one sentence quoted verbatim from its recorded messages (or `report_intent` text, when the log has it) at a few moments: its first reply to a request, right after a failure, before a retry, after an answered question, before the first edit in a new area, before a new kind of step, and its last message. Lines are rate-limited and deduplicated, end at the next request, line or recorded question, follow the playhead when you scrub, and are announced politely to screen readers. Reduced motion shows each line at once. Reasoning fields are never read, and nothing is paraphrased or generated.
 - **Final changes.** Compare a repository's base and head, or its working tree, read-only. The review board groups changed files by area and the session by beat; selecting an area or beat focuses the board, lists its recorded steps and moves the timeline, and a changed file opens its diff with the recorded steps that name it. **Replay** swaps the board for the diorama. Island height is uniform and ranks nothing; a recorded test run is not coverage.
 - **Architecture.** A static analysis of a repository drawn as a 2.5D paper map: imports, IPC channels, HTTP routes matched to the requests that call them, data and external services, and what Dockerfiles, Compose files and CI workflows build and run. Entry points and findings (import cycles, layer breaks, imports of files that are not there, large files, parts no test imports, files nothing imports, requests no route serves) come with the lines that back them. On crowded maps, **Folders** folds related parts into districts, hub badges mark parts many others depend on, and large connection sets stay hidden until you point at a part or choose **Show all**.
@@ -163,10 +164,16 @@ Press `?` in the app for this list and the definitions above.
 | | `Home` `End` | First or last step |
 | | `J` `K` | Previous or next notable step; with none left, the start or the end |
 | | `F` | Follow Copilot with the camera |
+| | `G` | Group the timeline: by prompt, session, agent or day, then off |
+| | `C` | Collapse every timeline group except the one at the playhead |
 | | `1` `2` `3` | Overview, Follow or Inspect camera |
 | | `[` `]` | Slower or faster playback |
 | | `E` | Show or hide raw evidence for the selected step |
 | | `/` | Search |
+| Timeline (focused) | `+` `−` `0` | Zoom in, zoom out, fit the whole session |
+| | `↑` `↓` | Previous or next group |
+| | `Esc` | Pause playback; when paused, undo the last zoom |
+| | Click a group · drag the band · `Shift` + drag | Zoom to a group · zoom to a range · zoom to a range from the lanes |
 | Dialogue | `Enter` `Space` | On a focused dialogue box, show the whole line (a click does the same) |
 | Review board | `←` `→` `↑` `↓` | Move between areas |
 | | `Enter` `Space` | Select the focused area |

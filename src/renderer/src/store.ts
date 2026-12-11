@@ -6,6 +6,7 @@ import type { CodebaseMap } from '@core/arch/types'
 import type { Lens, ReachDirection, TiltName } from '@core/arch/scene'
 import { defaultFilters, type FilterState } from '@core/filters'
 import type { ChangeSet, RepoInfo } from '@core/gitTypes'
+import type { GroupMode } from '@core/groups'
 import type { ParsedSession } from '@core/types'
 
 export type Tab = 'process' | 'changes' | 'map'
@@ -105,6 +106,9 @@ export interface TraceState {
   tab: Tab
   centerView: CenterView
   cameraMode: CameraMode
+  /** How the timeline groups steps, and whether every group but the one at the playhead is collapsed. */
+  timelineGroup: GroupMode
+  timelineFocus: boolean
   leftTab: LeftTab
   filters: FilterState
   motion: MotionSetting
@@ -140,6 +144,8 @@ export const useTrace = create<TraceState>(() => ({
   tab: 'process',
   centerView: 'scene',
   cameraMode: 'overview',
+  timelineGroup: 'off',
+  timelineFocus: false,
   leftTab: 'files',
   filters: defaultFilters(),
   motion: 'system',
