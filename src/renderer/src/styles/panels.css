@@ -6,7 +6,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--ink-2);
+  background: var(--panel);
 }
 
 .panel-head {
@@ -90,7 +90,7 @@
   left: 8px;
   height: 2px;
   border-radius: 2px 2px 0 0;
-  background: var(--lavender);
+  background: var(--accent);
 }
 
 .left-body {
@@ -123,24 +123,24 @@
 }
 
 .tree-row:hover {
-  background: rgba(185, 180, 245, 0.07);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .tree-row[data-current] {
-  background: var(--ink-3);
+  background: var(--selected);
 }
 
 .tree-row[data-current] .tree-name {
-  color: #e2dfff;
+  color: var(--text);
   font-weight: 650;
 }
 
 .tree-row[data-active] {
-  box-shadow: inset 0 0 0 1.5px rgba(185, 180, 245, 0.7);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 .tree-row[data-kind='dir'] > .glyph {
-  color: var(--lavender-deep);
+  color: var(--accent-deep);
 }
 
 .tree-row[data-kind='dir'] .tree-name {
@@ -215,11 +215,11 @@
 }
 
 .event-row:hover {
-  background: rgba(185, 180, 245, 0.07);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .event-row[data-current] {
-  background: var(--ink-3);
+  background: var(--selected);
 }
 
 .event-row[data-kind='read'] {
@@ -297,7 +297,7 @@
 }
 
 .event-row[data-status='failed'] .ev-title {
-  color: #ffbcb2;
+  color: var(--danger);
 }
 
 .ev-detail {
@@ -311,7 +311,7 @@
 }
 
 .ev-flag-failed {
-  color: var(--coral);
+  color: var(--danger);
 }
 
 .ev-flag-unfinished,
@@ -346,7 +346,7 @@
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--kc) 17%, var(--ink-3));
+  background: color-mix(in srgb, var(--kc) 17%, var(--raised));
   color: var(--kc);
 }
 
@@ -431,25 +431,25 @@
 }
 
 .pill-ok {
-  border-color: rgba(143, 207, 153, 0.5);
+  border-color: color-mix(in srgb, var(--good) 50%, transparent);
   color: var(--good);
 }
 
 .pill-failed {
-  border-color: rgba(239, 122, 107, 0.55);
-  background: rgba(239, 122, 107, 0.1);
-  color: #ffbcb2;
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
 }
 
 .pill-unfinished {
   border-style: dashed;
-  border-color: rgba(242, 184, 75, 0.7);
+  border-color: color-mix(in srgb, var(--amber) 70%, transparent);
   color: var(--amber);
 }
 
 .pill-paused {
   border-color: var(--amber);
-  background: rgba(242, 184, 75, 0.1);
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
   color: var(--amber);
 }
 
@@ -507,22 +507,22 @@
 }
 
 .prov-recorded {
-  border-color: rgba(143, 207, 153, 0.45);
-  background: rgba(143, 207, 153, 0.1);
+  border-color: color-mix(in srgb, var(--good) 45%, transparent);
+  background: color-mix(in srgb, var(--good) 10%, transparent);
   color: var(--good);
 }
 
 .prov-derived {
-  border-color: rgba(127, 156, 245, 0.5);
-  background: rgba(127, 156, 245, 0.1);
-  color: var(--cornflower);
+  border-color: color-mix(in srgb, var(--denim) 50%, transparent);
+  background: color-mix(in srgb, var(--denim) 10%, transparent);
+  color: var(--denim);
 }
 
 /* A dashed outline marks a guess, so the difference does not rest on colour alone. */
 .prov-heuristic {
   border-style: dashed;
-  border-color: rgba(242, 184, 75, 0.75);
-  background: rgba(242, 184, 75, 0.08);
+  border-color: color-mix(in srgb, var(--amber) 75%, transparent);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
   color: var(--amber);
 }
 
@@ -545,7 +545,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
-  background: var(--ink-1);
+  background: var(--desk);
   font: 12px/1.55 var(--mono);
   overflow: auto;
   overflow-wrap: anywhere;
@@ -579,8 +579,8 @@
 }
 
 .option.chosen {
-  border-color: var(--lavender);
-  background: rgba(185, 180, 245, 0.12);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .radio {
@@ -592,8 +592,8 @@
 }
 
 .chosen .radio {
-  border-color: var(--lavender);
-  background: radial-gradient(circle, var(--lavender) 0 38%, transparent 42%);
+  border-color: var(--accent);
+  background: radial-gradient(circle, var(--accent) 0 38%, transparent 42%);
 }
 
 .option-tag {
@@ -609,14 +609,14 @@
   margin-top: 12px;
   padding: 9px 11px;
   border-radius: var(--radius);
-  background: rgba(185, 180, 245, 0.12);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   font-size: 12px;
   line-height: 1.5;
 }
 
 .banner .glyph {
   margin-top: 2px;
-  color: var(--lavender);
+  color: var(--accent);
 }
 
 .question .facts {
@@ -708,7 +708,7 @@
   padding: 10px;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
-  background: var(--ink-0);
+  background: var(--well);
   font: 11.5px/1.5 var(--mono);
   overflow: auto;
   overflow-wrap: anywhere;
@@ -789,7 +789,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--lavender);
+  color: var(--accent);
 }
 
 .cf-list {
@@ -812,11 +812,11 @@
 }
 
 .cf-row:hover {
-  background: rgba(185, 180, 245, 0.07);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .cf-row[data-current] {
-  background: var(--ink-3);
+  background: var(--selected);
 }
 
 :is(.cf-row, .cf-status)[data-status='A'] {
@@ -824,16 +824,16 @@
 }
 
 :is(.cf-row, .cf-status)[data-status='M'] {
-  --sc: var(--cornflower);
+  --sc: var(--denim);
 }
 
 :is(.cf-row, .cf-status)[data-status='D'] {
-  --sc: var(--coral);
+  --sc: var(--danger);
 }
 
 :is(.cf-row, .cf-status)[data-status='R'],
 :is(.cf-row, .cf-status)[data-status='C'] {
-  --sc: var(--lavender);
+  --sc: var(--renamed);
 }
 
 :is(.cf-row, .cf-status)[data-status='T'],
@@ -849,7 +849,7 @@
   width: 18px;
   height: 18px;
   border-radius: 5px;
-  background: color-mix(in srgb, var(--sc) 16%, transparent);
+  background: color-mix(in srgb, var(--sc) 11%, transparent);
   color: var(--sc);
   font: 700 10.5px/1 var(--mono);
 }
@@ -862,8 +862,9 @@
   white-space: nowrap;
 }
 
+/* The folder gives way first; a long name is cut with an ellipsis instead of running under the counts. */
 .cf-dir {
-  flex: 0 1 auto;
+  flex: 0 100 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
@@ -871,8 +872,11 @@
 }
 
 .cf-name {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   font-weight: 600;
+  text-overflow: ellipsis;
 }
 
 .cf-delta {
@@ -967,16 +971,16 @@
 }
 
 .evidence-row:hover {
-  background: var(--ink-3);
+  background: var(--raised);
 }
 
 .evidence-row[aria-current='step'] {
-  border-color: color-mix(in srgb, var(--lavender) 55%, var(--line));
-  background: var(--ink-3);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: var(--selected);
 }
 
 .evidence-row[data-tone='fail'] {
-  --tc: var(--coral);
+  --tc: var(--danger);
 }
 
 .evidence-row[data-tone='wait'] {
@@ -984,11 +988,11 @@
 }
 
 .evidence-row[data-tone='edit'] {
-  --tc: var(--lavender);
+  --tc: var(--accent);
 }
 
 .evidence-row[data-tone='read'] {
-  --tc: var(--cornflower);
+  --tc: var(--denim);
 }
 
 .evidence-row[data-tone='ok'] {
@@ -1041,8 +1045,8 @@
 }
 
 .callout-amber {
-  border-color: rgba(242, 184, 75, 0.6);
-  background: rgba(242, 184, 75, 0.07);
+  border-color: color-mix(in srgb, var(--amber) 60%, transparent);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
 }
 
 .callout > .glyph {
@@ -1071,7 +1075,7 @@
   min-height: 0;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
-  background: var(--ink-1);
+  background: var(--desk);
   overflow: hidden;
 }
 
@@ -1125,11 +1129,11 @@
 }
 
 .diff-context {
-  color: #c4c9e6;
+  color: var(--muted);
 }
 
 .diff-add {
-  background: rgba(143, 207, 153, 0.13);
+  background: color-mix(in srgb, var(--good) 13%, transparent);
 }
 
 .diff-add .diff-mark {
@@ -1137,16 +1141,21 @@
 }
 
 .diff-del {
-  background: rgba(239, 122, 107, 0.14);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
 }
 
 .diff-del .diff-mark {
-  color: var(--coral);
+  color: var(--danger);
+}
+
+/* A line number is the faintest ink on a plain row; on a tinted row it steps up to muted so it stays at 4.5:1. */
+:is(.diff-add, .diff-del) .diff-no {
+  color: var(--muted);
 }
 
 .diff-hunk {
-  background: rgba(127, 156, 245, 0.12);
-  color: var(--cornflower);
+  background: color-mix(in srgb, var(--denim) 12%, transparent);
+  color: var(--denim);
 }
 
 .diff-hunk .diff-text {

@@ -28,6 +28,7 @@ const PATHS = {
   list: 'M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.1M4.5 12h.1M4.5 17.5h.1',
   cube: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5',
   external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
+  link: 'M10.2 13.8a3.6 3.6 0 0 0 5.1 0l3.4-3.4a3.6 3.6 0 0 0-5.1-5.1l-1.1 1.1M13.8 10.2a3.6 3.6 0 0 0-5.1 0l-3.4 3.4a3.6 3.6 0 0 0 5.1 5.1l1.1-1.1',
   alert: 'M12 4l9 16H3zM12 10v4.5M12 17.4v.1',
   info: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 11v5.5M12 7.8v.1',
   stop: 'M8.5 4h7l4.5 4.5v7L15.5 20h-7L4 15.5v-7z',
@@ -93,20 +94,20 @@ export function ExtBadge({ ext }: { ext?: string }): ReactElement {
   )
 }
 
-/** The TRACE mark: an original flat goggles-faced head, the same character that flies through the scene. */
+/** The TRACE mark: an original flat goggles-faced head, the same character that flies through the scene. Its own ivory edge and plate make it read on either theme. */
 export function HeadMark({ size = 28 }: { size?: number }): ReactElement {
   return (
     <svg className="head-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <circle cx="16" cy="3.6" r="1.8" fill="#f2b84b" />
-      <path d="M16 5.4V8" stroke="#8f86ee" strokeWidth="1.6" strokeLinecap="round" />
-      <rect x="0.8" y="14" width="4.4" height="7.4" rx="2.2" fill="#8f86ee" />
-      <rect x="26.8" y="14" width="4.4" height="7.4" rx="2.2" fill="#8f86ee" />
-      <rect x="3.5" y="7.5" width="25" height="19.5" rx="9.5" fill="#2a2f45" stroke="#f6efdf" strokeWidth="1.2" />
-      <rect x="7" y="11" width="18" height="12.5" rx="6.2" fill="#f6efdf" />
-      <circle cx="12.2" cy="17" r="2.5" fill="#2a2f45" />
-      <circle cx="19.8" cy="17" r="2.5" fill="#2a2f45" />
-      <circle cx="12.9" cy="16.2" r="0.8" fill="#f6efdf" />
-      <circle cx="20.5" cy="16.2" r="0.8" fill="#f6efdf" />
+      <circle cx="16" cy="3.6" r="1.8" fill="#efc25b" />
+      <path d="M16 5.4V8" stroke="#4f82bd" strokeWidth="1.6" strokeLinecap="round" />
+      <rect x="0.8" y="14" width="4.4" height="7.4" rx="2.2" fill="#4f82bd" />
+      <rect x="26.8" y="14" width="4.4" height="7.4" rx="2.2" fill="#4f82bd" />
+      <rect x="3.5" y="7.5" width="25" height="19.5" rx="9.5" fill="#2f2923" stroke="#faf6ea" strokeWidth="1.2" />
+      <rect x="7" y="11" width="18" height="12.5" rx="6.2" fill="#faf6ea" />
+      <circle cx="12.2" cy="17" r="2.5" fill="#2f2923" />
+      <circle cx="19.8" cy="17" r="2.5" fill="#2f2923" />
+      <circle cx="12.9" cy="16.2" r="0.8" fill="#faf6ea" />
+      <circle cx="20.5" cy="16.2" r="0.8" fill="#faf6ea" />
     </svg>
   )
 }

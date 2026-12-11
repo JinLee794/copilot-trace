@@ -9,7 +9,8 @@ import type { TraceStep } from '@core/types'
 import { gitFor, loadDemoSession, native } from './bridge'
 import { openMap } from './mapActions'
 import { playhead, posOf, resetPlayhead, seekPos, seekStep } from './playhead'
-import { emptyChanges, emptyMap, getState, setState, type CameraMode } from './store'
+import { emptyChanges, emptyMap, emptyPr, getState, setState, type CameraMode } from './store'
+import { saveTheme, type ThemeSetting } from './themeSetting'
 
 /** The repository lookup for the open session is made once and shared by "Final changes" and the architecture map. */
 let located: { handle: string | null; found: Promise<ApiResult<RepoInfo | null>> } | null = null
@@ -33,6 +34,8 @@ export function forgetRepositoryLookup(): void {
 export function offerRepository(repo: RepoInfo): void {
   const { handle, tab } = getState()
   located = { handle, found: Promise.resolve({ ok: true, value: repo }) }
+  // A pull request revision on screen stays; the repository applies to the session once the pull request is closed.
+  if (getState().pr.opened) return
   setState({ changes: emptyChanges(), archMap: emptyMap() })
   if (tab === 'changes') void openChanges()
   else if (tab === 'map') void openMap()
@@ -43,6 +46,8 @@ function applyLoaded(loaded: LoadedSession): void {
   if (previous && previous !== loaded.handle) void native?.releaseSession(previous)
   resetPlayhead()
   located = null
+  // An opened pull request is not part of a session: it keeps its changes, map and selection until it is closed.
+  const pullRequest = getState().pr.opened !== null
   setState({
     session: loaded.session,
     handle: loaded.session.source.kind === 'demo' ? null : loaded.handle,
@@ -50,11 +55,7 @@ function applyLoaded(loaded: LoadedSession): void {
     load: { status: 'idle' },
     tab: 'process',
     filters: defaultFilters(),
-    changes: emptyChanges(),
-    changesQuery: '',
-    archMap: emptyMap(),
-    reviewPick: null,
-    reviewCenter: 'board',
+    ...(pullRequest ? {} : { changes: emptyChanges(), changesQuery: '', archMap: emptyMap(), reviewPick: null, reviewCenter: 'board' as const }),
     dialog: null,
     announce: `Opened ${loaded.session.source.label}`
   })
@@ -90,6 +91,12 @@ export async function refreshSessions(): Promise<void> {
 
 export function setCameraMode(mode: CameraMode): void {
   setState({ cameraMode: mode })
+}
+
+/** The colour theme is a user preference worth keeping: it is saved here, then the App effect puts it into effect. */
+export function setTheme(theme: ThemeSetting): void {
+  saveTheme(theme)
+  setState({ theme })
 }
 
 export function toggleFollow(): void {
@@ -159,7 +166,8 @@ export async function openChanges(): Promise<void> {
 /** Loads the comparison for the session's repository without switching tabs, so other views can use the changed files. */
 export async function loadChanges(): Promise<void> {
   const { changes, handle } = getState()
-  if (changes.status !== 'idle') return
+  // An opened pull request already is the comparison; the session's repository waits until it is closed.
+  if (changes.status !== 'idle' || getState().pr.opened) return
   const lookup = locateRepository()
   if (!lookup) {
     setState({ changes: { ...emptyChanges(), status: 'no-repo' } })
@@ -167,7 +175,7 @@ export async function loadChanges(): Promise<void> {
   }
   setState({ changes: { ...emptyChanges(), status: 'loading' } })
   const found = await lookup
-  if (getState().handle !== handle) return
+  if (getState().handle !== handle || getState().pr.opened) return
   if (!found.ok) setState({ changes: { ...emptyChanges(), status: 'error', error: found.error.message } })
   else if (!found.value) setState({ changes: { ...emptyChanges(), status: 'no-repo' } })
   else await adoptRepository(found.value)
@@ -175,6 +183,7 @@ export async function loadChanges(): Promise<void> {
 
 /** Opens "Final changes", locating the session's repository again after a failure or when none was found. */
 export function retryChanges(): Promise<void> {
+  if (getState().pr.opened) return Promise.resolve()
   located = null
   setState({ changes: emptyChanges() })
   return openChanges()
@@ -204,11 +213,11 @@ async function adoptRepository(repo: RepoInfo): Promise<void> {
 export async function compareRange(repo: RepoInfo, base: string, head: string): Promise<void> {
   const { handle } = getState()
   const git = gitFor(handle)
-  if (!git) return
+  if (!git || getState().pr.opened) return
   const seq = ++compareSeq
   setState({ changes: { ...getState().changes, status: 'loading', repo, base, head, error: null } })
   const result = await git.compare(repo.token, base, head)
-  if (seq !== compareSeq || getState().handle !== handle) return
+  if (seq !== compareSeq || getState().handle !== handle || getState().pr.opened) return
   if (!result.ok) {
     setState({ changes: { status: 'error', repo, base, head, set: null, error: result.error.message, file: null } })
     return
@@ -221,7 +230,13 @@ export async function compareRange(repo: RepoInfo, base: string, head: string): 
 }
 
 export function selectChangedFile(path: string | null): void {
-  setState({ changes: { ...getState().changes, file: path } })
+  const { changes, pr } = getState()
+  // A pull request discussion stays open only while the file it belongs to is the selected one.
+  const leaves = pr.focus !== null && pr.focus.path !== path
+  setState({
+    changes: { ...changes, file: path },
+    ...(leaves ? { pr: { ...pr, focus: null, line: null, detail: emptyPr().detail } } : {})
+  })
 }
 
 /** Opens "Final changes" on the repository file that a recorded step touched, when the comparison contains it. */

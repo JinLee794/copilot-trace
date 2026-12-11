@@ -24,13 +24,13 @@ const MODES: Array<{ id: CameraMode; label: string; hint: string }> = [
 
 const CLOUD = (
   <>
-    <g fill="#e6dcc2" transform="translate(0 6)">
+    <g className="bd-cloud-shade" transform="translate(0 6)">
       <rect x="-70" y="8" width="140" height="30" rx="15" />
       <circle cx="-22" cy="8" r="24" />
       <circle cx="18" cy="0" r="30" />
       <circle cx="50" cy="14" r="18" />
     </g>
-    <g fill="#fffaf0">
+    <g className="bd-cloud-top">
       <rect x="-70" y="8" width="140" height="30" rx="15" />
       <circle cx="-22" cy="8" r="24" />
       <circle cx="18" cy="0" r="30" />
@@ -44,15 +44,15 @@ const HILL_NEAR = 'M0 220V150C80 120 170 118 250 148S400 176 470 146 620 112 700
 
 const PINE = (
   <>
-    <g fill="#9dc3a2" transform="translate(3 3)">
+    <g className="bd-pine-shade" transform="translate(3 3)">
       <path d="M-15 -4L0 -30L15 -4Z" />
       <path d="M-12 -22L0 -46L12 -22Z" />
       <path d="M-9 -38L0 -58L9 -38Z" />
     </g>
-    <rect x="-2.5" y="-6" width="5" height="10" fill="#b59a6b" />
-    <path d="M-15 -4L0 -30L15 -4Z" fill="#6fa77c" />
-    <path d="M-12 -22L0 -46L12 -22Z" fill="#7fb58b" />
-    <path d="M-9 -38L0 -58L9 -38Z" fill="#8fc49a" />
+    <rect className="bd-pine-trunk" x="-2.5" y="-6" width="5" height="10" />
+    <path className="bd-pine-1" d="M-15 -4L0 -30L15 -4Z" />
+    <path className="bd-pine-2" d="M-12 -22L0 -46L12 -22Z" />
+    <path className="bd-pine-3" d="M-9 -38L0 -58L9 -38Z" />
   </>
 )
 
@@ -74,8 +74,8 @@ function Backdrop(): ReactElement {
       <svg className="bd-layer bd-far" height="240" focusable="false">
         <defs>
           <pattern id="bd-far-tile" width="760" height="240" patternUnits="userSpaceOnUse">
-            <path d={HILL_FAR} fill="#cbc6ee" transform="translate(0 5)" />
-            <path d={HILL_FAR} fill="#dedaf6" />
+            <path className="bd-far-shade" d={HILL_FAR} transform="translate(0 5)" />
+            <path className="bd-far-top" d={HILL_FAR} />
           </pattern>
         </defs>
         <rect width="100%" height="240" fill="url(#bd-far-tile)" />
@@ -84,8 +84,8 @@ function Backdrop(): ReactElement {
         <defs>
           <g id="bd-pine">{PINE}</g>
           <pattern id="bd-near-tile" width="760" height="220" patternUnits="userSpaceOnUse">
-            <path d={HILL_NEAR} fill="#aecdb2" transform="translate(0 5)" />
-            <path d={HILL_NEAR} fill="#c8dfc9" />
+            <path className="bd-near-shade" d={HILL_NEAR} transform="translate(0 5)" />
+            <path className="bd-near-top" d={HILL_NEAR} />
             <use href="#bd-pine" transform="translate(70 176)" />
             <use href="#bd-pine" transform="translate(128 184) scale(1.25)" />
             <use href="#bd-pine" transform="translate(340 182) scale(0.9)" />

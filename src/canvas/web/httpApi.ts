@@ -83,6 +83,14 @@ export function createHttpApi(options: HttpApiOptions): CanvasApi {
     fileDiff: (compareId, path) => call('fileDiff', compareId, path),
     fileContent: (compareId, path, side) => call('fileContent', compareId, path, side),
     analyzeCodebase: (token, source) => call('analyzeCodebase', token, source),
+    openPullRequest: (reference, localRepoToken) => call('openPullRequest', reference, localRepoToken),
+    checkPullRequest: (snapshotId) => call('checkPullRequest', snapshotId),
+    repinPullRequest: (snapshotId) => call('repinPullRequest', snapshotId),
+    loadPrFeedback: (snapshotId, stream, cursor) => call('loadPrFeedback', snapshotId, stream, cursor),
+    getPrDetail: (snapshotId, kind, id) => call('getPrDetail', snapshotId, kind, id),
+    async closePullRequest(snapshotId) {
+      await call('closePullRequest', snapshotId)
+    },
     listRepositories: (handle) => call('listRepositories', handle),
     openRepository: (choice, handle) => call('openRepository', choice, handle),
     cancelLoad: () => call('cancelLoad'),

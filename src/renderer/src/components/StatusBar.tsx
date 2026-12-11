@@ -1,22 +1,33 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { formatBytes, plural } from '@core/format'
+import { shortSha } from '@core/pr'
 import type { Derived } from '../derived'
 import { stepLabel } from '../labels'
 import { setState, useTrace } from '../store'
 
 export function StatusBar(): ReactElement {
   const session = useTrace((s) => s.session)
+  const tab = useTrace((s) => s.tab)
+  const pr = useTrace((s) => s.pr.opened)
   const report = session?.report
   const demo = session?.source.kind === 'demo'
   const trouble = report ? report.malformedLines > 0 || report.diagnostics.some((d) => d.severity !== 'info') : false
+  // The pull request replaces the session in Final changes and Architecture; the Process tab still shows the session.
+  const review = pr !== null && tab !== 'process'
 
   return (
     <footer className="statusbar">
-      <span>Unofficial. Reads local logs, never changes them.</span>
+      <span>{review ? 'Unofficial. Reads this pull request from GitHub with the signed-in GitHub CLI, read-only. Nothing is posted or changed.' : 'Unofficial. Reads local logs, never changes them.'}</span>
       <span className="statusbar-source">
-        {!session ? 'No session open' : demo ? 'Fictional demo: synthetic data, nothing read from this computer' : `${session.source.label} · ${formatBytes(session.source.size)}`}
+        {review && pr
+          ? `${pr.snapshot.key} · pinned ${shortSha(pr.snapshot.baseSha)} → ${shortSha(pr.snapshot.headSha)}`
+          : !session
+            ? 'No session open'
+            : demo
+              ? 'Fictional demo: synthetic data, nothing read from this computer'
+              : `${session.source.label} · ${formatBytes(session.source.size)}`}
       </span>
-      {report && (
+      {report && !review && (
         <button type="button" className="statusbar-report" data-tone={trouble ? 'warn' : undefined} aria-haspopup="dialog" onClick={() => setState({ dialog: 'report' })}>
           {report.records.toLocaleString('en-US')} records · {report.malformedLines.toLocaleString('en-US')} malformed · {plural(report.diagnostics.length, 'note')}
         </button>

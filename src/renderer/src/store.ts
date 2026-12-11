@@ -6,7 +6,12 @@ import type { CodebaseMap } from '@core/arch/types'
 import type { Lens, ReachDirection, TiltName } from '@core/arch/scene'
 import { defaultFilters, type FilterState } from '@core/filters'
 import type { ChangeSet, RepoInfo } from '@core/gitTypes'
+import type { PrDetail, PrOpened, PrRevisionCheck, PrStream, PrThread, PrNote } from '@core/pr'
+import { DEFAULT_PR_FILTERS, type PrFilters } from '@core/prFeedback'
 import type { ParsedSession } from '@core/types'
+import type { Scheme } from './scene/theme'
+import { loadTheme, resolveScheme, type ThemeSetting } from './themeSetting'
+import { systemPrefersDark } from './applyTheme'
 
 export type Tab = 'process' | 'changes' | 'map'
 export type CameraMode = 'overview' | 'follow' | 'inspect'
@@ -93,6 +98,77 @@ export const emptyMap = (): MapState => ({
   open: []
 })
 
+export interface PrFailure {
+  code: string
+  message: string
+}
+
+/** One stream of pull-request feedback, loaded a page at a time. `items` only ever holds what has been fetched. */
+export interface PrFeed<T> {
+  status: 'idle' | 'loading' | 'ready' | 'error'
+  items: T[]
+  /** Cursor for the next page. `null` once the stream is fully loaded. */
+  next: string | null
+  /** What GitHub reports for the whole stream, which can be more than `items`. */
+  total: number
+  /** Records that were left out of `items` on purpose (for example empty review wrappers). */
+  omitted: number
+  error: PrFailure | null
+  fetchedAt: string
+}
+
+export const emptyFeed = <T>(): PrFeed<T> => ({ status: 'idle', items: [], next: null, total: 0, omitted: 0, error: null, fetchedAt: '' })
+
+/**
+ * A GitHub pull request revision being reviewed. This is a different thing from the loaded local session: it is pinned
+ * to one base and head commit, read through the read-only GitHub CLI, and it replaces what "Final changes" and
+ * "Architecture" show until it is closed. While `opened` is set the session's own changes are not shown.
+ */
+export type PrView = 'brief' | 'feedback'
+
+export interface PrReviewState {
+  opened: PrOpened | null
+  work: { status: 'idle' | 'opening' | 'repinning'; error: PrFailure | null }
+  /** The result of asking GitHub whether the pinned base and head are still the live ones. */
+  check: { status: 'idle' | 'checking' | 'ready' | 'error'; result: PrRevisionCheck | null; error: PrFailure | null }
+  /** The server no longer holds this revision (closed elsewhere, or evicted by newer ones). */
+  released: boolean
+  /** Which half of the review panel is showing. It lives here so it survives opening a file and coming back. */
+  view: PrView
+  stream: PrStream
+  threads: PrFeed<PrThread>
+  discussion: PrFeed<PrNote>
+  reviews: PrFeed<PrNote>
+  /** The stream whose remaining pages are being loaded one after another, if any. */
+  loadAll: PrStream | null
+  filters: PrFilters
+  /** The feedback item shown in full. `path` is the file it is placed on (only a thread with a current or file anchor has one). */
+  focus: { stream: PrStream; id: string; path: string | null } | null
+  detail: { status: 'idle' | 'loading' | 'ready' | 'error'; id: string; value: PrDetail | null; error: PrFailure | null }
+  /** The diff line to scroll to. `n` changes on every request so that asking for the same line again scrolls again. */
+  line: { path: string; side: 'LEFT' | 'RIGHT'; line: number; n: number } | null
+  /** What the pull-request dialog starts with. */
+  draft: { reference: string; clone: RepoInfo | null }
+}
+
+export const emptyPr = (): PrReviewState => ({
+  opened: null,
+  work: { status: 'idle', error: null },
+  check: { status: 'idle', result: null, error: null },
+  released: false,
+  view: 'brief',
+  stream: 'threads',
+  threads: emptyFeed(),
+  discussion: emptyFeed(),
+  reviews: emptyFeed(),
+  loadAll: null,
+  filters: DEFAULT_PR_FILTERS,
+  focus: null,
+  detail: { status: 'idle', id: '', value: null, error: null },
+  line: null,
+  draft: { reference: '', clone: null }
+})
+
 export interface TraceState {
   session: ParsedSession | null
   /** Main-process handle for the loaded file. `null` for the bundled fictional demo. */
@@ -108,10 +184,13 @@ export interface TraceState {
   leftTab: LeftTab
   filters: FilterState
   motion: MotionSetting
+  /** The colour theme the user chose; `scheme` is what is showing now (System follows the operating system). */
+  theme: ThemeSetting
+  scheme: Scheme
   dialoguePause: DialoguePause
   perfHud: boolean
   evidenceOpen: boolean
-  dialog: null | 'report' | 'help' | 'sessions'
+  dialog: null | 'report' | 'help' | 'sessions' | 'pr'
 
   selected: number | null
   /** A step opened from a dialogue box, shown in the inspector until the playhead moves. It may be filtered out of the timeline. */
@@ -126,41 +205,48 @@ export interface TraceState {
   archMap: MapState
   reviewPick: ReviewPick | null
   reviewCenter: ReviewCenter
+  pr: PrReviewState
   announce: string
 }
 
-export const useTrace = create<TraceState>(() => ({
-  session: null,
-  handle: null,
-  repoHint: false,
-  load: { status: 'idle' },
-  sessions: null,
-  sessionsError: null,
+export const useTrace = create<TraceState>(() => {
+  const theme = loadTheme()
+  return {
+    session: null,
+    handle: null,
+    repoHint: false,
+    load: { status: 'idle' },
+    sessions: null,
+    sessionsError: null,
 
-  tab: 'process',
-  centerView: 'scene',
-  cameraMode: 'overview',
-  leftTab: 'files',
-  filters: defaultFilters(),
-  motion: 'system',
-  dialoguePause: 'follow',
-  perfHud: false,
-  evidenceOpen: true,
-  dialog: null,
+    tab: 'process',
+    centerView: 'scene',
+    cameraMode: 'overview',
+    leftTab: 'files',
+    filters: defaultFilters(),
+    motion: 'system',
+    theme,
+    scheme: resolveScheme(theme, systemPrefersDark()),
+    dialoguePause: 'follow',
+    perfHud: false,
+    evidenceOpen: true,
+    dialog: null,
 
-  selected: null,
-  evidenceStep: null,
-  pos: 0,
-  playing: false,
-  speed: 1,
+    selected: null,
+    evidenceStep: null,
+    pos: 0,
+    playing: false,
+    speed: 1,
 
-  changes: emptyChanges(),
-  changesQuery: '',
-  archMap: emptyMap(),
-  reviewPick: null,
-  reviewCenter: 'board',
-  announce: ''
-}))
+    changes: emptyChanges(),
+    changesQuery: '',
+    archMap: emptyMap(),
+    reviewPick: null,
+    reviewCenter: 'board',
+    pr: emptyPr(),
+    announce: ''
+  }
+})
 
 export const getState = (): TraceState => useTrace.getState()
 export const setState = (patch: Partial<TraceState>): void => useTrace.setState(patch)

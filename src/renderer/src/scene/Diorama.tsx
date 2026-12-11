@@ -15,7 +15,6 @@ import { minFrameGapMs, useRenderPolicy } from '../renderPolicy'
 import { getState, reducedMotion, useTrace } from '../store'
 import { AVATAR_HOVER, CameraRig, cameraOffset, halfSpanX, LANE_HALF_FRONT, pathPoint, worldXAtScreen, type Point3 } from './camera'
 import type { Mood } from './paint'
-import { LANE_COLORS } from './theme'
 import { PaperWorld, type WorldFrame } from './World'
 
 const OFFSET = cameraOffset(80)
@@ -117,6 +116,13 @@ function Scene({ derived, tabs, stage, tip, onHover, onContextLost }: SceneProps
     }
     invalidate()
   }, [world, rig, derived.steps, derived.layout, invalidate])
+
+  // A theme switch repaints the paper in place, on the same textures and materials: nothing is re-parsed or re-allocated.
+  const scheme = useTrace((s) => s.scheme)
+  useEffect(() => {
+    world.applyTheme()
+    invalidate()
+  }, [world, scheme, invalidate])
 
   // Anything that can change what is drawn asks for a frame; otherwise the scene sits idle.
   useEffect(() => {
@@ -430,22 +436,19 @@ export function Diorama({ derived, stage, onContextLost }: DioramaProps): ReactE
         <Scene derived={derived} tabs={tabs} stage={stage} tip={tip} onHover={setHover} onContextLost={onContextLost} />
       </Canvas>
       <div className="lane-tabs" aria-hidden="true">
-        {lanes.map((lane, i) => {
-          const colors = LANE_COLORS[lane.hue]
-          return (
-            <div
-              key={lane.id}
-              className="lane-tab"
-              ref={(el) => {
-                tabs.current[i] = el
-              }}
-              style={{ '--tab-top': colors.top, '--tab-edge': colors.riser, '--tab-ink': colors.ink, visibility: 'hidden' } as React.CSSProperties}
-            >
-              <span className="lane-tab-name">{lane.label}</span>
-              <span className="lane-tab-count">{lane.count}</span>
-            </div>
-          )
-        })}
+        {lanes.map((lane, i) => (
+          <div
+            key={lane.id}
+            className="lane-tab"
+            ref={(el) => {
+              tabs.current[i] = el
+            }}
+            style={{ '--tab-top': `var(--lane-${lane.hue}-top)`, '--tab-edge': `var(--lane-${lane.hue}-riser)`, '--tab-ink': `var(--lane-${lane.hue}-ink)`, visibility: 'hidden' } as React.CSSProperties}
+          >
+            <span className="lane-tab-name">{lane.label}</span>
+            <span className="lane-tab-count">{lane.count}</span>
+          </div>
+        ))}
       </div>
       <div className="hover-card" ref={tip} hidden={!hoverStep}>
         {hoverStep && (

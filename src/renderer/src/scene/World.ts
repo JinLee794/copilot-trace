@@ -31,8 +31,8 @@ import {
 import { BED_DROP, type SceneLayout } from '@core/layout'
 import type { TraceStep } from '@core/types'
 import { AVATAR_HOVER, AVATAR_SIZE, CARD_DZ, CARD_H, CARD_W, LANE_HALF_BACK, LANE_HALF_FRONT, PATH_DY, PATH_DZ, YAW, pathPoint, windowRange, type Point3 } from './camera'
-import { CardTextures, paintAvatarSheet, paintDash, paintGrain, paintPlaceholder, paintRing, paintShadow, rng, toTexture, type Mood } from './paint'
-import { LANE_COLORS, PAPER } from './theme'
+import { CardTextures, paintAvatarSheet, paintDash, paintGrain, paintPlaceholder, paintRing, paintShadow, repaintTexture, rng, toTexture, type Mood } from './paint'
+import { LANE_COLORS, PAPER, currentScheme, type Scheme } from './theme'
 
 /** Card meshes in the pool: the most cards that are ever on screen at once. */
 export const CARD_SLOTS = 96
@@ -50,7 +50,6 @@ const ISLAND_BACK = 1.5
 const CUT_EDGE = 0.075
 const UNDER_GROW = 0.09
 const PLANK_HALF = 0.3
-const PAPER_COLOR = new Color(PAPER.paper)
 /** Extra positions past the card window for the stripes, so one that starts inside the window is not cut short. */
 const STRIPE_PAD = 8
 /** World units per dash and gap. */
@@ -132,18 +131,23 @@ function flatMaterial(color: string | number, params: MeshBasicMaterialParameter
 
 const NO_SCALE = new Matrix4().makeScale(0, 0, 0)
 
+const paintSelectedRing = (): HTMLCanvasElement => paintRing(PAPER.accent, PAPER.ringGlow)
+const paintHoverRing = (): HTMLCanvasElement => paintRing(PAPER.denim, PAPER.denimGlow)
+
 export class PaperWorld {
   readonly root = new Group()
   readonly textures = new CardTextures()
 
   private steps: readonly TraceStep[] = []
   private layout: SceneLayout | null = null
+  /** The scheme the scene was last painted for. */
+  private painted: Scheme = currentScheme()
 
   private readonly grain = toTexture(paintGrain(), { repeat: true, srgb: true })
   private readonly placeholder = toTexture(paintPlaceholder())
   private readonly shadowTexture = toTexture(paintShadow())
   private readonly avatarTexture = toTexture(paintAvatarSheet())
-  private readonly ringTextures = [toTexture(paintRing('#8f86ee', 'rgba(143,134,238,0.85)')), toTexture(paintRing('#7f9cf5', 'rgba(127,156,245,0.7)'))]
+  private readonly ringTextures = [toTexture(paintSelectedRing()), toTexture(paintHoverRing())]
 
   private readonly dashTexture = toTexture(paintDash(), { repeat: true })
 
@@ -240,7 +244,7 @@ export class PaperWorld {
     this.groundShadow.visible = false
     this.root.add(this.groundShadow)
 
-    this.trail = new InstancedMesh(new CircleGeometry(1, 14), flatMaterial(PAPER.lavenderDeep, { transparent: true, opacity: 0.85, side: FrontSide }), TRAIL_DOTS)
+    this.trail = new InstancedMesh(new CircleGeometry(1, 14), flatMaterial(PAPER.accent, { transparent: true, opacity: 0.85, side: FrontSide }), TRAIL_DOTS)
     this.trail.instanceMatrix.setUsage(DynamicDrawUsage)
     this.trail.frustumCulled = false
     this.trail.renderOrder = 8
@@ -268,6 +272,39 @@ export class PaperWorld {
 
   get currentSteps(): readonly TraceStep[] {
     return this.steps
+  }
+
+  // --- theme --------------------------------------------------------------------------------------------------------
+
+  /**
+   * Re-skins the scene for the scheme now in PAPER and LANE_COLORS. It touches colours only: the data, the playhead, the
+   * camera and every card slot stay as they are, textures are repainted in place and flat colours are set on their existing
+   * materials, so the GPU holds the same objects before and after. Cards on the stage keep their old picture until the
+   * new one is painted (nearest the head first); the caller asks for frames while `update` reports pictures pending.
+   */
+  applyTheme(): void {
+    const scheme = currentScheme()
+    if (scheme === this.painted) return
+    this.painted = scheme
+
+    repaintTexture(this.grain, paintGrain())
+    repaintTexture(this.placeholder, paintPlaceholder())
+    repaintTexture(this.shadowTexture, paintShadow())
+    repaintTexture(this.avatarTexture, paintAvatarSheet())
+    repaintTexture(this.ringTextures[0], paintSelectedRing())
+    repaintTexture(this.ringTextures[1], paintHoverRing())
+
+    ;(this.trail.material as MeshBasicMaterial).color.set(PAPER.accent)
+    for (const mesh of [this.routeDone, this.routeAhead]) (mesh?.material as MeshBasicMaterial | undefined)?.color.set(PAPER.accent)
+    ;(this.stripes?.material as MeshBasicMaterial | undefined)?.color.set(PAPER.stripe)
+
+    if (this.layout) {
+      this.buildTerrain(this.layout)
+      // Beads, stripes and islands are windowed onto the current view; make the next frame set them again.
+      this.winLo = -1
+      this.winHi = -2
+    }
+    this.textures.restyle()
   }
 
   // --- data ---------------------------------------------------------------------------------------------------------
@@ -304,10 +341,12 @@ export class PaperWorld {
     const x0 = layout.minX - 6
     const x1 = layout.maxX + 6
     const beds = new Sheets()
+    // The beds fade each lane colour into the stage, so they read as terraces in either scheme.
+    const fade = new Color(PAPER.ground)
     lanes.forEach((lane, i) => {
       const palette = LANE_COLORS[lane.hue]
-      const top = this.color.set(palette.top).lerp(PAPER_COLOR, 0.7).clone()
-      const riser = this.color.set(palette.riser).lerp(PAPER_COLOR, 0.6).clone()
+      const top = this.color.set(palette.top).lerp(fade, 0.7).clone()
+      const riser = this.color.set(palette.riser).lerp(fade, 0.6).clone()
       const y = lane.y - BED_DROP
       const below = i === 0 ? y - 0.4 : lanes[i - 1].y - BED_DROP
       const front = lane.z + LANE_HALF_FRONT
@@ -335,7 +374,7 @@ export class PaperWorld {
       const top = new Color(palette.top)
       const riser = new Color(palette.riser)
       const under = top.clone().lerp(riser, 0.6)
-      const shade = this.color.set(palette.top).lerp(PAPER_COLOR, 0.7).multiplyScalar(0.88).clone()
+      const shade = this.color.set(palette.top).lerp(fade, 0.7).multiplyScalar(0.88).clone()
       const bed = lane.y - BED_DROP
       const front = lane.z + ISLAND_FRONT
       const back = lane.z - ISLAND_BACK
@@ -445,7 +484,7 @@ export class PaperWorld {
     const geometry = new BufferGeometry()
     geometry.setAttribute('position', new BufferAttribute(position, 3))
     geometry.setIndex(new BufferAttribute(index, 1))
-    this.stripes = new Mesh(geometry, flatMaterial('#aaa3ee'))
+    this.stripes = new Mesh(geometry, flatMaterial(PAPER.stripe))
     this.stripes.renderOrder = 1
     this.stripes.frustumCulled = false
     this.stripes.geometry.setDrawRange(0, 0)
@@ -521,8 +560,8 @@ export class PaperWorld {
       this.root.add(mesh)
       return mesh
     }
-    this.routeDone = make(flatMaterial(PAPER.lavenderDeep), false)
-    this.routeAhead = make(flatMaterial(PAPER.lavenderDeep, { transparent: true, alphaMap: this.dashTexture }), true)
+    this.routeDone = make(flatMaterial(PAPER.accent), false)
+    this.routeAhead = make(flatMaterial(PAPER.accent, { transparent: true, alphaMap: this.dashTexture }), true)
     this.routeDone.geometry.setDrawRange(0, 0)
     this.routeAhead.geometry.setDrawRange(0, 0)
     this.routeSub = sub
@@ -730,11 +769,11 @@ export class PaperWorld {
 }
 
 function beadColor(step: TraceStep | undefined): string {
-  if (!step) return PAPER.lavender
-  if (step.status === 'failed') return PAPER.coral
-  if (step.kind === 'input') return PAPER.amber
+  if (!step) return PAPER.accent
+  if (step.status === 'failed') return PAPER.danger
+  if (step.kind === 'input') return PAPER.flag
   if (step.status === 'unfinished') return PAPER.cardboard
-  return PAPER.lavender
+  return PAPER.accent
 }
 
 type V3 = [number, number, number]

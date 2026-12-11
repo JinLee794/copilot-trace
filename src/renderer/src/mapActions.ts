@@ -4,11 +4,16 @@ import type { Lens, ReachDirection, TiltName } from '@core/arch/scene'
 import { findDistricts } from '@core/arch/districts'
 import { WORKTREE_HEAD, type RepoInfo } from '@core/gitTypes'
 import { forgetRepositoryLookup, loadChanges, locateRepository } from './actions'
-import { gitFor } from './bridge'
+import { gitFor, gitForPullRequest } from './bridge'
 import { playhead, togglePlay } from './playhead'
 import { emptyMap, getState, setState, type MapList, type MapPick, type MapState } from './store'
 
 let seq = 0
+
+/** Drops any architecture read that is still running, so it cannot overwrite what is shown now. */
+export function cancelMapRead(): void {
+  seq++
+}
 
 const patch = (change: Partial<MapState>): void => setState({ archMap: { ...getState().archMap, ...change } })
 
@@ -18,7 +23,8 @@ export async function openMap(): Promise<void> {
   setState({ tab: 'map' })
   void loadChanges()
   const { archMap, handle } = getState()
-  if (archMap.status !== 'idle') return
+  // An opened pull request decides its own map (it is read as soon as the revision is pinned).
+  if (archMap.status !== 'idle' || getState().pr.opened) return
   const lookup = locateRepository()
   if (!lookup) {
     patch({ status: 'no-repo' })
@@ -35,7 +41,7 @@ export async function openMap(): Promise<void> {
 /** Reads `source` (a ref name, or the working tree) of `repo` and shows its map. A part that stays selected keeps its selection. */
 export async function analyzeMap(repo: RepoInfo, source: string): Promise<void> {
   const { handle, archMap } = getState()
-  const git = gitFor(handle)
+  const git = gitForPullRequest(handle, repo.token)
   if (!git) return
   const mine = ++seq
   const sameRepo = archMap.repo?.token === repo.token
@@ -60,6 +66,7 @@ export async function analyzeMap(repo: RepoInfo, source: string): Promise<void> 
 export function retryMap(): Promise<void> {
   const { repo, source } = getState().archMap
   if (repo) return analyzeMap(repo, source || WORKTREE_HEAD)
+  if (getState().pr.opened) return Promise.resolve()
   forgetRepositoryLookup()
   setState({ archMap: emptyMap() })
   return openMap()
@@ -68,17 +75,18 @@ export function retryMap(): Promise<void> {
 /** Lets the person choose another repository folder (the main process shows the dialog; the page never sees the path). */
 export async function chooseMapRepository(): Promise<void> {
   const { handle } = getState()
+  if (getState().pr.opened) return
   const git = gitFor(handle)
   if (!git) return
   const picked = await git.pickRepo(handle)
-  if (getState().handle !== handle) return
+  if (getState().handle !== handle || getState().pr.opened) return
   if (!picked.ok) patch({ error: picked.error.message, status: getState().archMap.map ? 'ready' : 'error' })
   else if (picked.value) await analyzeMap(picked.value, WORKTREE_HEAD)
 }
 
 export function setMapSource(source: string): void {
   const { repo } = getState().archMap
-  if (repo) void analyzeMap(repo, source)
+  if (repo && !getState().pr.opened) void analyzeMap(repo, source)
 }
 
 export const setLens = (lens: Lens): void => patch({ lens })

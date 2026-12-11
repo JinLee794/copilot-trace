@@ -9,6 +9,7 @@ import { useDerived } from '../derived'
 import { PROVENANCE_HELP, PROVENANCE_LABEL, STATUS_LABEL, stepLabel } from '../labels'
 import { seekStep } from '../playhead'
 import { setState, useTrace } from '../store'
+import { copyText } from './clipboard'
 import { DiffView } from './DiffView'
 import { Glyph, kindGlyph } from './glyphs'
 
@@ -84,28 +85,6 @@ function useEvidence(step: TraceStep | undefined): { refs: EvidenceRef[]; state:
   }, [step, session, handle, refs])
 
   return { refs, state }
-}
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    try {
-      const area = document.createElement('textarea')
-      area.value = text
-      area.setAttribute('readonly', '')
-      area.style.position = 'fixed'
-      area.style.opacity = '0'
-      document.body.appendChild(area)
-      area.select()
-      const ok = document.execCommand('copy')
-      area.remove()
-      return ok
-    } catch {
-      return false
-    }
-  }
 }
 
 const PREVIEW_CHARS = 4000
@@ -342,6 +321,7 @@ export function Inspector(): ReactElement {
   const pinned = useTrace((s) => s.evidenceStep)
   const playing = useTrace((s) => s.playing)
   const pos = useTrace((s) => s.pos)
+  const pullRequest = useTrace((s) => s.pr.opened !== null)
   const shown = pinned ?? selected
   const step = shown !== null ? derived.steps[shown] : undefined
   const { refs, state } = useEvidence(step)
@@ -427,7 +407,7 @@ export function Inspector(): ReactElement {
 
         <StepBody step={step} edit={edit} evidence={state} />
 
-        {step.kind === 'edit' && path && (
+        {step.kind === 'edit' && path && !pullRequest && (
           <div className="actions">
             <button type="button" className="button" onClick={() => void showInChanges(path)}>
               Open in Final changes

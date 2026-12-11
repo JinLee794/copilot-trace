@@ -11,6 +11,7 @@ import { Glyph } from '../components/glyphs'
 import { pickMap, setDistrictOpen, setReach } from '../mapActions'
 import { useTrace, type MapPick } from '../store'
 import { EvidenceList, ProvPill, findingCounts, useOverlay } from './model'
+import { PR_LENS } from './MapScene'
 
 const nameOf = (map: CodebaseMap, i: number): string => map.nodes[i]?.name ?? 'unknown'
 
@@ -104,7 +105,8 @@ function Overview({ map }: { map: CodebaseMap }): ReactElement {
     [map, q]
   )
   const warnings = map.findings.filter((f) => f.level === 'warn').length
-  const lensInfo = LENSES.find((l) => l.id === lens)
+  const prMode = useTrace((s) => s.pr.opened !== null)
+  const lensInfo = prMode && lens === 'session' ? PR_LENS : LENSES.find((l) => l.id === lens)
 
   return (
     <>
@@ -217,6 +219,7 @@ function Connections({ map, node }: { map: CodebaseMap; node: number }): ReactEl
 
 function Activity({ map, node, index }: { map: CodebaseMap; node: ArchNode; index: number }): ReactElement | null {
   const overlay = useOverlay()
+  const pullRequest = useTrace((s) => s.pr.opened !== null)
   const a = overlay?.nodes[index]
   if (!overlay || !a) return null
   const files = node.fileIds
@@ -228,17 +231,25 @@ function Activity({ map, node, index }: { map: CodebaseMap; node: ArchNode; inde
     selectChangedFile(path)
   }
   return (
-    <Section title="In this session" aside={<ProvPill value="recorded" />}>
-      <p className="note">
-        {a.touchedFiles > 0
-          ? `${plural(a.touchedFiles, 'file')} here ${a.touchedFiles === 1 ? 'was' : 'were'} touched: ${plural(a.edits, 'edit')}, ${plural(a.reads, 'read')}, ${a.failures} failed.`
-          : 'No recorded step touched a file here.'}{' '}
-        Steps are matched to this part by file path.
-      </p>
-      {a.changedFiles > 0 && (
+    <Section title={pullRequest ? 'In this pull request' : 'In this session'} aside={<ProvPill value={pullRequest ? 'derived' : 'recorded'} />}>
+      {pullRequest ? (
         <p className="note">
-          {plural(a.changedFiles, 'file')} in the final changes: <span className="add">+{a.added}</span> <span className="del">−{a.removed}</span>
+          {plural(a.changedFiles, 'changed file')} here: <span className="add">+{a.added}</span> <span className="del">−{a.removed}</span>. GitHub lists the changed files of the pinned revision; they are matched to this part by file path.
         </p>
+      ) : (
+        <>
+          <p className="note">
+            {a.touchedFiles > 0
+              ? `${plural(a.touchedFiles, 'file')} here ${a.touchedFiles === 1 ? 'was' : 'were'} touched: ${plural(a.edits, 'edit')}, ${plural(a.reads, 'read')}, ${a.failures} failed.`
+              : 'No recorded step touched a file here.'}{' '}
+            Steps are matched to this part by file path.
+          </p>
+          {a.changedFiles > 0 && (
+            <p className="note">
+              {plural(a.changedFiles, 'file')} in the final changes: <span className="add">+{a.added}</span> <span className="del">−{a.removed}</span>
+            </p>
+          )}
+        </>
       )}
       {files.length > 0 && (
         <ul className="map-links">
@@ -246,7 +257,7 @@ function Activity({ map, node, index }: { map: CodebaseMap; node: ArchNode; inde
             <li key={id} className="map-file">
               <code title={path}>{path}</code>
               <span className="map-link-sub">
-                {act && act.edits > 0 ? 'edited' : act && act.reads > 0 ? 'read' : ''}
+                {pullRequest ? (act?.change?.status ?? '') : act && act.edits > 0 ? 'edited' : act && act.reads > 0 ? 'read' : ''}
                 {act && act.failures > 0 ? ' · failed' : ''}
               </span>
               {act?.change && (

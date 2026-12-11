@@ -22,7 +22,7 @@ const BRIDGE_GAP = 0.36
  */
 const LIFTS = [0, 0.16, 0.07, 0.24, 0.04, 0.19]
 
-export type LaneHue = 'sand' | 'lavender' | 'cornflower' | 'sage'
+export type LaneHue = 'sand' | 'clay' | 'denim' | 'sage'
 
 export interface LaneInfo {
   id: string
@@ -67,7 +67,7 @@ export interface SceneLayout {
   maxZ: number
 }
 
-const DIR_HUES: LaneHue[] = ['lavender', 'cornflower', 'sage']
+const DIR_HUES: LaneHue[] = ['clay', 'denim', 'sage']
 const FILE_KINDS = new Set(['read', 'edit'])
 
 export function laneLabel(dir: string): string {

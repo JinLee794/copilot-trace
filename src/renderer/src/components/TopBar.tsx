@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { formatDateTime } from '@core/format'
-import { openChanges, updateFilters } from '../actions'
+import { openChanges, setTheme, updateFilters } from '../actions'
 import { native } from '../bridge'
 import { openMap, setMapQuery } from '../mapActions'
+import { showPrDialog } from '../prActions'
 import { setState, useTrace, type MotionSetting } from '../store'
+import { THEME_OPTIONS } from '../themeSetting'
 import { Glyph, HeadMark } from './glyphs'
 import { useDismiss } from './hooks'
 
@@ -80,6 +82,7 @@ function SettingsMenu(): ReactElement {
   const close = useCallback(() => setOpen(false), [])
   useDismiss(open, close, wrap)
   const centerView = useTrace((s) => s.centerView)
+  const theme = useTrace((s) => s.theme)
   const motion = useTrace((s) => s.motion)
   const dialoguePause = useTrace((s) => s.dialoguePause)
   const perfHud = useTrace((s) => s.perfHud)
@@ -91,6 +94,7 @@ function SettingsMenu(): ReactElement {
       </button>
       {open && (
         <div className="popover settings" role="group" aria-label="Display settings">
+          <Segmented label="Theme" value={theme} options={THEME_OPTIONS} onChange={setTheme} />
           <Segmented
             label="Center view"
             value={centerView}
@@ -122,7 +126,7 @@ function SettingsMenu(): ReactElement {
               </button>
             </div>
           </div>
-          <p className="setting-note">Reduced motion stops the avatar bobbing, makes the camera cut instead of glide and shows dialogue without typing. System follows your operating system.</p>
+          <p className="setting-note">Theme and Motion: System follows your operating system. Reduced motion stops the avatar bobbing, makes the camera cut instead of glide and shows dialogue without typing.</p>
           <p className="setting-note">Dialogue shows recorded messages only. Which Copilot messages get a box is a heuristic, marked on each one.</p>
         </div>
       )}
@@ -133,6 +137,7 @@ function SettingsMenu(): ReactElement {
 export function TopBar(): ReactElement {
   const session = useTrace((s) => s.session)
   const tab = useTrace((s) => s.tab)
+  const pr = useTrace((s) => s.pr.opened)
   const demo = session?.source.kind === 'demo'
   const started = session?.meta.startedAt
   const name = session ? (demo ? (session.meta.workspaceName ?? 'Demo session') : (session.meta.workspaceName ?? session.source.label)) : 'No session'
@@ -161,6 +166,17 @@ export function TopBar(): ReactElement {
         </button>
       </nav>
       <div className="topbar-tools">
+        <button
+          type="button"
+          className="pr-open"
+          aria-haspopup="dialog"
+          aria-label={pr ? `Pull request ${pr.snapshot.key} is open. Open another pull request` : 'Open a pull request'}
+          data-open={pr ? '' : undefined}
+          onClick={showPrDialog}
+        >
+          <Glyph name="repo" size={15} />
+          <span className="pr-open-label">{pr ? `PR #${pr.snapshot.ref.number}` : 'Pull request'}</span>
+        </button>
         <SettingsMenu />
         <button type="button" className="icon-button" aria-label="Keyboard shortcuts and definitions" onClick={() => setState({ dialog: 'help' })}>
           <Glyph name="question" size={18} />

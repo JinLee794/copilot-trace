@@ -2,6 +2,7 @@
 // opaque handles that the main process issued, so a compromised page cannot ask for arbitrary files.
 import type { CodebaseMap } from './arch/types'
 import type { ChangeSet, FileContent, FileDiff, RepoInfo } from './gitTypes'
+import type { PrDetail, PrDetailKind, PrFeedbackPage, PrOpened, PrRevisionCheck, PrStream } from './pr'
 import type { ParsedSession, RawEvidence, RawRef, SessionSummary } from './types'
 
 export interface ApiError {
@@ -61,6 +62,25 @@ export interface TraceApi {
    * `RepoInfo.refs`, or WORKTREE_HEAD for the working tree.
    */
   analyzeCodebase(repoToken: string, source: string): Promise<ApiResult<CodebaseMap>>
+
+  /**
+   * Pull-request review. Everything here only reads from GitHub (through the GitHub CLI the person already signed in
+   * with): nothing is posted, replied to, resolved or approved, and no remote state changes.
+   *
+   * `openPullRequest` pins one base/head revision of a pull request and returns it with its changed-file inventory as
+   * a `ChangeSet` the Final changes and Architecture views already understand. `localRepoToken` optionally names a
+   * clone (from `pickRepo`) that is used, when it holds the pinned commits, instead of fetching file text from GitHub.
+   */
+  openPullRequest(reference: string, localRepoToken: string | null): Promise<ApiResult<PrOpened>>
+  /** Asks GitHub whether the pinned revision is still the pull request's current one. Never changes the pin. */
+  checkPullRequest(snapshotId: string): Promise<ApiResult<PrRevisionCheck>>
+  /** Pins the pull request's current revision as a new snapshot, then releases the old one. A failure keeps the old. */
+  repinPullRequest(snapshotId: string): Promise<ApiResult<PrOpened>>
+  /** One page of review feedback of a stream. `cursor` is null for the first page, else the previous page's `next`. */
+  loadPrFeedback(snapshotId: string, stream: PrStream, cursor: string | null): Promise<ApiResult<PrFeedbackPage>>
+  /** The full discussion of one listed thread or comment (its reply chain), read on demand. */
+  getPrDetail(snapshotId: string, kind: PrDetailKind, id: string): Promise<ApiResult<PrDetail>>
+  closePullRequest(snapshotId: string): Promise<void>
 }
 
 declare global {
@@ -81,5 +101,11 @@ export const CHANNELS = {
   compare: 'trace:git:compare',
   fileDiff: 'trace:git:diff',
   fileContent: 'trace:git:content',
-  analyzeCodebase: 'trace:arch:analyze'
+  analyzeCodebase: 'trace:arch:analyze',
+  openPullRequest: 'trace:pr:open',
+  checkPullRequest: 'trace:pr:check',
+  repinPullRequest: 'trace:pr:repin',
+  loadPrFeedback: 'trace:pr:feedback',
+  getPrDetail: 'trace:pr:detail',
+  closePullRequest: 'trace:pr:close'
 } as const

@@ -7,10 +7,13 @@ import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import type { LoadProgress, SessionList } from '../../core/api'
 import type { CodebaseMap } from '../../core/arch/types'
+import type { PrOpened } from '../../core/pr'
 import { discoverSessions, eventsPathFor, readWorkspaceInfo, SESSION_ID, type WorkspaceInfo } from '../../main/discovery'
 import type { EvidenceSource } from '../../main/evidenceReader'
 import { GitService } from '../../main/git'
+import { GhCliTransport } from '../../main/github'
 import type { SessionDigest } from '../../main/importFile'
+import { PrService } from '../../main/pr'
 import { friendlyError, ServiceError } from '../../main/sessions'
 import type { Coordinator, CoordinationStats } from './coordinator'
 import { JobAbortedError, JobQueue, type QueueStats } from './jobs'
@@ -52,6 +55,8 @@ export interface HubOptions {
   analyze: AnalyzeFn
   root?: () => string
   git?: () => GitService
+  /** Builds the pull-request service for a Git service. Tests supply one over a fake GitHub transport. */
+  pullRequests?: (git: GitService) => PrService
 }
 
 async function mapLimit<T, R>(items: readonly T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
@@ -78,12 +83,23 @@ export async function isDirectory(path: string): Promise<boolean> {
 export class TraceHub {
   /** Joins identical analysis requests from this process; the pool's permit then runs one analysis at a time overall. */
   readonly analyses = new JobQueue<CodebaseMap>(1, 2)
+  /**
+   * Pull requests being read from GitHub: two at a time, two more waiting, identical requests joined. Each read also
+   * passes through the transport's own cap on `gh` processes, so a large pull request never starts a flood of them.
+   */
+  readonly pullRequestReads = new JobQueue<PrOpened>(2, 2)
   git: GitService
+  pr: PrService
   private listing: { at: number; promise: Promise<SessionList> } | null = null
   private known: { at: number; promise: Promise<string[]> } | null = null
 
   constructor(private readonly options: HubOptions) {
     this.git = options.git?.() ?? new GitService()
+    this.pr = this.newPullRequests()
+  }
+
+  private newPullRequests(): PrService {
+    return this.options.pullRequests?.(this.git) ?? new PrService({ transport: new GhCliTransport(), git: this.git })
   }
 
   get pool(): Coordinator {
@@ -170,7 +186,8 @@ export class TraceHub {
 
   /**
    * Reads and maps a repository snapshot in the analysis worker, holding the pool's analysis permit while it does. If
-   * the process that granted the permit goes away mid-analysis, the analysis stops and waits for a new permit.
+   * the process that granted the permit goes away mid-analysis, the analysis stops and waits for a new permit. A pull
+   * request is mapped from its local clone at the pinned head commit, named after the GitHub repository.
    */
   analyze(token: string, source: string, signal?: AbortSignal): Promise<CodebaseMap> {
     return this.analyses.run(
@@ -179,7 +196,7 @@ export class TraceHub {
         for (let attempt = 0; ; attempt++) {
           const permit = await this.options.pool.acquire('analysis', jobSignal)
           try {
-            const input = await this.git.snapshot(token, source)
+            const input = this.pr.ownsRepo(token) ? await this.pr.snapshotInput(token, source) : await this.git.snapshot(token, source)
             if (jobSignal.aborted) throw new JobAbortedError()
             return await this.options.analyze(input, AbortSignal.any([jobSignal, permit.lost]))
           } catch (error) {
@@ -194,15 +211,33 @@ export class TraceHub {
     )
   }
 
+  /**
+   * Pins a pull request's current revision for one panel (`scope`). The same panel asking twice at once reads it once;
+   * two panels each get a snapshot of their own, so closing one never takes the other's away.
+   */
+  openPullRequest(scope: string, reference: string, localRepoToken: string | null, signal?: AbortSignal): Promise<PrOpened> {
+    const pr = this.pr
+    return this.pullRequestReads.run(`open\0${scope}\0${reference}\0${localRepoToken ?? ''}`, (jobSignal) => pr.open(reference, localRepoToken, jobSignal), { signal })
+  }
+
+  /** Pins the pull request's current revision again; the old snapshot is released once the new one exists. */
+  repinPullRequest(snapshotId: string, signal?: AbortSignal): Promise<PrOpened> {
+    const pr = this.pr
+    return this.pullRequestReads.run(`repin\0${snapshotId}`, (jobSignal) => pr.repin(snapshotId, jobSignal), { signal })
+  }
+
   async stats(): Promise<HubStats> {
     return { pool: await this.options.pool.stats(), localAnalyses: this.analyses.stats() }
   }
 
-  /** Stops this process's work and forgets its sessions, repositories and comparisons. The pool is left to its owner. */
+  /** Stops this process's work and forgets its sessions, repositories, comparisons and pull requests. The pool is left to its owner. */
   reset(): void {
     this.analyses.cancelAll()
+    this.pullRequestReads.cancelAll()
+    this.pr.closeAll()
     this.listing = null
     this.known = null
     this.git = this.options.git?.() ?? new GitService()
+    this.pr = this.newPullRequests()
   }
 }

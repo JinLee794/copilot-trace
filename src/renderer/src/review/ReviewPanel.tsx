@@ -15,6 +15,7 @@ import { seekStep } from '../playhead'
 import { setState, useTrace } from '../store'
 import { pickBeat, pickReview, useCurrentBeat, type ReviewModel } from './model'
 import { BEAT_GLYPH } from './ReviewBoard'
+import { PrAreaDetail, PrBody } from '../pr/PrPanel'
 
 const KIND_ORDER: ChangeKind[] = ['added', 'modified', 'deleted', 'renamed', 'other']
 const BEAT_ORDER: BeatKind[] = ['explore', 'edit', 'check', 'run', 'ask', 'skill', 'delegate', 'error']
@@ -313,22 +314,36 @@ function BeatDetail({ review, beat, index, derived }: { review: Review; beat: Be
 export function ReviewPanel({ model, derived }: { model: ReviewModel; derived: Derived }): ReactElement {
   const pick = useTrace((s) => s.reviewPick)
   const demo = useTrace((s) => s.session?.source.kind === 'demo')
+  const pr = useTrace((s) => s.pr.opened)
   const { review } = model
   const area = pick?.kind === 'area' ? review.areas.find((a) => a.key === pick.key) : undefined
-  const beat = pick?.kind === 'beat' ? review.beats[pick.index] : undefined
-  const title = area ? area.label : beat ? beat.title : 'Review'
+  // A pull request has no recorded steps, so there are no beats to pick.
+  const beat = !pr && pick?.kind === 'beat' ? review.beats[pick.index] : undefined
+  const title = area ? area.label : beat ? beat.title : pr ? `Pull request #${pr.snapshot.ref.number}` : 'Review'
   return (
-    <section className="panel review review-panel" aria-label="Review summary">
+    <section className="panel review review-panel" aria-label={pr ? 'Pull request review' : 'Review summary'}>
       <div className="panel-head rp-head">
         {(area || beat) && (
-          <button type="button" className="icon-button" aria-label="Back to the summary" onClick={() => pickReview(null)}>
+          <button type="button" className="icon-button" aria-label={pr ? 'Back to the pull request' : 'Back to the summary'} onClick={() => pickReview(null)}>
             <Glyph name="left" size={14} />
           </button>
         )}
         <h2 title={title}>{title}</h2>
       </div>
-      <div className="rp-body">
-        {area ? <AreaDetail review={review} area={area} /> : beat && pick?.kind === 'beat' ? <BeatDetail review={review} beat={beat} index={pick.index} derived={derived} /> : <Summary review={review} demo={demo} />}
+      <div className={pr && !area ? 'rp-body rp-body-pr' : 'rp-body'}>
+        {pr ? (
+          area ? (
+            <PrAreaDetail area={area} />
+          ) : (
+            <PrBody model={model} />
+          )
+        ) : area ? (
+          <AreaDetail review={review} area={area} />
+        ) : beat && pick?.kind === 'beat' ? (
+          <BeatDetail review={review} beat={beat} index={pick.index} derived={derived} />
+        ) : (
+          <Summary review={review} demo={demo} />
+        )}
       </div>
     </section>
   )

@@ -1,9 +1,21 @@
 /* "Final changes" review: the paper board in the centre (islands, cutouts, recorded route, journey ribbon) and its
-   readable twin in the right panel. Same ivory card, tier colours and ink shell as the diorama and the Architecture map. */
+   readable twin in the right panel. Same cardstock and tier colours as the diorama and the Architecture map, on the themed shell. */
 
 .review-stage {
   display: flex;
   flex-direction: column;
+  /* File cutouts are printed stock: paper in both themes, tinted by what happened to the file, outlined in a darker ink of the same hue. */
+  --stock: light-dark(#fffdf7, #e4dece);
+  --stock-line: color-mix(in srgb, var(--paper-ink) 55%, transparent);
+  --stock-add: light-dark(#d7f4dc, #b6ddbd);
+  --stock-add-line: light-dark(#448c56, #3a7d4b);
+  --stock-mod: light-dark(#dbecfd, #bed4eb);
+  --stock-mod-line: light-dark(#4273b0, #3e6fa8);
+  --stock-del: light-dark(#ffdedb, #f0c5c1);
+  --stock-del-line: light-dark(#b54a46, #ad423e);
+  --stock-ren: light-dark(#caf1f0, #acdcdb);
+  --stock-ren-line: light-dark(#2a8080, #2a7a7a);
+  --paper-shadow: rgba(60, 45, 25, 0.2);
 }
 
 .review-toolbar {
@@ -12,8 +24,10 @@
 
 .review-stage .segmented {
   border-color: transparent;
-  background: rgba(21, 27, 51, 0.94);
-  box-shadow: 0 4px 16px rgba(4, 7, 18, 0.22);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  box-shadow:
+    0 0 0 1px var(--line-soft),
+    0 4px 16px var(--cast-soft);
 }
 
 .review-legend {
@@ -21,7 +35,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
-  color: var(--st-muted);
+  color: var(--muted);
   font: 600 10.5px/1 var(--mono);
   letter-spacing: 0.03em;
 }
@@ -33,8 +47,8 @@
 }
 
 .lg-card {
-  --cf: #fffdf7;
-  --cs: rgba(42, 47, 69, 0.55);
+  --cf: var(--stock);
+  --cs: var(--stock-line);
   display: inline-grid;
   place-items: center;
   width: 13px;
@@ -42,43 +56,42 @@
   border: 1.2px solid var(--cs);
   border-radius: 2px;
   background: var(--cf);
-  color: var(--charcoal);
+  color: var(--paper-ink);
   font-size: 10px;
 }
 
 .lg-card[data-kind='added'] {
-  --cf: #dff2e2;
-  --cs: #4f9a5c;
+  --cf: var(--stock-add);
+  --cs: var(--stock-add-line);
 }
 
 .lg-card[data-kind='modified'] {
-  --cf: #e2e9fd;
-  --cs: #5574d6;
+  --cf: var(--stock-mod);
+  --cs: var(--stock-mod-line);
   clip-path: polygon(0 0, 68% 0, 100% 26%, 100% 100%, 0 100%);
 }
 
 .lg-card[data-kind='deleted'] {
-  --cf: #fbe5e1;
-  --cs: #c4584a;
+  --cf: var(--stock-del);
+  --cs: var(--stock-del-line);
   border-style: dashed;
 }
 
 .lg-card[data-kind='renamed'] {
-  --cf: #ecebfd;
-  --cs: #7a70d8;
+  --cf: var(--stock-ren);
+  --cs: var(--stock-ren-line);
 }
 
 .lg-card[data-kind='touched-read'] {
-  --cf: rgba(255, 253, 247, 0.6);
-  --cs: rgba(42, 47, 69, 0.3);
-  color: var(--st-muted);
+  --cf: color-mix(in srgb, var(--stock) 72%, var(--stage));
+  --cs: color-mix(in srgb, var(--paper-ink) 30%, transparent);
 }
 
 .lg-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--indigo-ink);
+  background: var(--accent);
 }
 
 .review-note {
@@ -109,12 +122,12 @@
 }
 
 .ri .face {
-  stroke: rgba(42, 47, 69, 0.4);
+  stroke: color-mix(in srgb, var(--paper-ink) 40%, transparent);
 }
 
 .ri-under {
-  fill: rgba(42, 47, 69, 0.1);
-  stroke: rgba(42, 47, 69, 0.18);
+  fill: color-mix(in srgb, var(--text) 8%, transparent);
+  stroke: color-mix(in srgb, var(--text) 16%, transparent);
   stroke-width: 1;
   stroke-linejoin: round;
 }
@@ -122,11 +135,11 @@
 /* Paper material: a hard offset shadow sheet, fluted cardboard edges with a laminated liner, and grain on the tops.
    All of it is drawn with shared patterns and plain shapes, no filters. Text never sits on a textured face. */
 .ri-drop {
-  fill: rgba(60, 45, 25, 0.13);
+  fill: light-dark(rgba(60, 45, 25, 0.13), rgba(0, 0, 0, 0.32));
 }
 
 .ri-context .ri-drop {
-  fill: rgba(60, 45, 25, 0.06);
+  fill: light-dark(rgba(60, 45, 25, 0.06), rgba(0, 0, 0, 0.16));
 }
 
 .ri-flute {
@@ -141,7 +154,7 @@
 
 .ri-liner {
   fill: none;
-  stroke: rgba(255, 253, 247, 0.75);
+  stroke: color-mix(in srgb, var(--paper) 75%, transparent);
   stroke-width: 1;
   pointer-events: none;
 }
@@ -150,18 +163,19 @@
   stroke-dasharray: 7 1.5 11 2;
 }
 
-.ri-context {
+/* A context area is drawn quieter than the rest; only its paper recedes, so its name stays at full contrast on the table. */
+.ri-context .ri-paper {
   opacity: 0.45;
 }
 
 .ri-context .face {
   stroke-dasharray: 3 3;
-  stroke: rgba(42, 47, 69, 0.3);
+  stroke: color-mix(in srgb, var(--paper-ink) 30%, transparent);
 }
 
 /* Changed areas get full colour; areas the session only read stay quieter, so the eye lands on changes first. */
 .ri:not(.ri-context):not([data-changed]) .face-top {
-  fill: color-mix(in srgb, var(--top) 55%, var(--ivory));
+  fill: color-mix(in srgb, var(--top) 55%, var(--paper));
 }
 
 .ri:hover .face-top,
@@ -172,7 +186,7 @@
 .ri[data-lit] .face,
 .ri[data-selected] .face,
 .ri:focus-visible .face {
-  stroke: var(--indigo-ink);
+  stroke: var(--accent);
   stroke-width: 2.2;
 }
 
@@ -181,7 +195,7 @@
 }
 
 .ri[data-fail] .face-front {
-  stroke: #c4584a;
+  stroke: var(--paper-fail);
 }
 
 .ri[data-dim] {
@@ -194,25 +208,28 @@
   pointer-events: none;
 }
 
+/* An area's name is printed on the table in front of it, so it takes the table's ink; the halo rules below switch to paper ink
+   where a paper halo sits behind the letters. A dimmed area (the opacity above) is deliberately receded: it is the context for
+   whatever the filters or a selection have lifted out. */
 .ri-name {
-  fill: var(--charcoal);
+  fill: var(--text);
   font-size: calc(9.5px * var(--ts, 1));
   font-weight: 700;
 }
 
 .ri-name-muted {
-  fill: var(--st-muted);
+  fill: var(--faint);
   font-weight: 600;
 }
 
 .ri-count {
-  fill: var(--st-muted);
+  fill: var(--muted);
   font: 600 calc(8.5px * var(--ts, 1)) var(--mono);
 }
 
 .ri-more {
-  fill: var(--st-muted);
-  stroke: rgba(255, 253, 247, 0.9);
+  fill: var(--paper-ink-soft);
+  stroke: color-mix(in srgb, var(--paper) 90%, transparent);
   stroke-width: 2.5px;
   paint-order: stroke;
   font-size: calc(8.5px * var(--ts, 1));
@@ -222,8 +239,8 @@
 /* File cutouts */
 
 .rc {
-  --cf: #fffdf7;
-  --cs: rgba(42, 47, 69, 0.5);
+  --cf: var(--stock);
+  --cs: color-mix(in srgb, var(--paper-ink) 50%, transparent);
 }
 
 .rc[role='button'] {
@@ -231,7 +248,7 @@
 }
 
 .rc-shadow {
-  fill: rgba(60, 45, 25, 0.18);
+  fill: var(--paper-shadow);
 }
 
 .rc-face {
@@ -251,43 +268,43 @@
   opacity: 0.9;
 }
 
-/* The white die-cut margin around every cutout, and the hard paper shadow it throws on the island. */
+/* The die-cut margin around every cutout, and the hard paper shadow it throws on the island. */
 .rc-die > * {
-  fill: #fffdf7;
-  stroke: #fffdf7;
+  fill: var(--stock);
+  stroke: var(--stock);
   stroke-width: 6;
   stroke-linejoin: round;
   opacity: 1;
 }
 
 .rc-drop > * {
-  fill: rgba(60, 45, 25, 0.2);
-  stroke: rgba(60, 45, 25, 0.2);
+  fill: var(--paper-shadow);
+  stroke: var(--paper-shadow);
   stroke-width: 6;
   stroke-linejoin: round;
   opacity: 1;
 }
 
 .rc-mark {
-  fill: var(--charcoal);
+  fill: var(--paper-ink);
   font: 700 10px var(--mono);
   pointer-events: none;
 }
 
 .rc[data-kind='added'] {
-  --cf: #dff2e2;
-  --cs: #4f9a5c;
+  --cf: var(--stock-add);
+  --cs: var(--stock-add-line);
 }
 
 .rc[data-kind='modified'],
 .rc[data-kind='other'] {
-  --cf: #e2e9fd;
-  --cs: #5574d6;
+  --cf: var(--stock-mod);
+  --cs: var(--stock-mod-line);
 }
 
 .rc[data-kind='deleted'] {
-  --cf: #fbe5e1;
-  --cs: #c4584a;
+  --cf: var(--stock-del);
+  --cs: var(--stock-del-line);
 }
 
 .rc[data-kind='deleted'] > g > .rc-face {
@@ -295,33 +312,33 @@
 }
 
 .rc[data-kind='renamed'] {
-  --cf: #ecebfd;
-  --cs: #7a70d8;
+  --cf: var(--stock-ren);
+  --cs: var(--stock-ren-line);
 }
 
 .rc[data-kind='touched-edit'],
 .rc[data-kind='touched-read'] {
-  --cf: rgba(255, 253, 247, 0.75);
-  --cs: rgba(42, 47, 69, 0.32);
+  --cf: color-mix(in srgb, var(--stock) 75%, transparent);
+  --cs: color-mix(in srgb, var(--paper-ink) 32%, transparent);
 }
 
 .rc[data-kind^='touched'] .rc-mark {
-  fill: var(--st-muted);
+  fill: var(--paper-ink-soft);
 }
 
 .rc-named {
-  fill: var(--indigo-ink);
+  fill: var(--accent-ink);
 }
 
 .rc-fail {
-  fill: #c4584a;
-  stroke: #fffdf7;
+  fill: var(--paper-fail);
+  stroke: var(--stock);
   stroke-width: 1;
 }
 
 .rc[role='button']:hover > g > .rc-face,
 .rc[data-selected] > g > .rc-face {
-  stroke: var(--indigo-ink);
+  stroke: var(--accent-ink);
   stroke-width: 2;
 }
 
@@ -333,14 +350,14 @@
 
 .rr-path-under {
   fill: none;
-  stroke: rgba(255, 253, 247, 0.85);
+  stroke: color-mix(in srgb, var(--paper) 85%, transparent);
   stroke-width: 5;
   stroke-linecap: round;
 }
 
 .rr-path {
   fill: none;
-  stroke: var(--indigo-ink);
+  stroke: var(--accent-ink);
   stroke-width: 1.6;
   stroke-dasharray: 5 4;
   stroke-linecap: round;
@@ -348,22 +365,22 @@
 }
 
 .rr-stop circle {
-  fill: #fffdf7;
-  stroke: var(--indigo-ink);
+  fill: var(--paper);
+  stroke: var(--accent-ink);
   stroke-width: 1.4;
 }
 
 .rr-stop text {
-  fill: var(--indigo-ink);
+  fill: var(--accent-ink);
   font: 700 8.5px var(--mono);
 }
 
 .rr-stop[data-current] circle {
-  fill: var(--indigo-ink);
+  fill: var(--accent-ink);
 }
 
 .rr-stop[data-current] text {
-  fill: #fffdf7;
+  fill: var(--paper);
 }
 
 .r-avatar {
@@ -372,7 +389,7 @@
 }
 
 .r-avatar-shadow {
-  fill: rgba(60, 45, 25, 0.22);
+  fill: light-dark(rgba(60, 45, 25, 0.22), rgba(0, 0, 0, 0.4));
 }
 
 /* The journey ribbon along the bottom of the board */
@@ -383,8 +400,8 @@
   flex-shrink: 0;
   overflow-x: auto;
   padding: 8px 12px 10px;
-  border-top: 1px solid rgba(42, 47, 69, 0.14);
-  background: rgba(251, 246, 234, 0.82);
+  border-top: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  background: light-dark(rgba(250, 246, 234, 0.82), rgba(21, 18, 16, 0.7));
   scrollbar-width: thin;
 }
 
@@ -406,7 +423,7 @@
   gap: 6px;
   max-width: 46ch;
   overflow: hidden;
-  color: var(--charcoal);
+  color: var(--text);
   font-size: 11.5px;
   font-weight: 700;
   text-overflow: ellipsis;
@@ -420,16 +437,16 @@
   width: 17px;
   height: 17px;
   border-radius: 50%;
-  background: var(--indigo-ink);
-  color: #fffdf7;
+  background: var(--accent);
+  color: var(--on-accent);
   font: 700 9.5px/1 var(--mono);
 }
 
 .journey-flag {
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(242, 184, 75, 0.25);
-  color: #7a5310;
+  background: color-mix(in srgb, var(--amber) 22%, transparent);
+  color: var(--amber);
   font-size: 10px;
   font-weight: 650;
 }
@@ -439,8 +456,9 @@
   gap: 4px;
 }
 
+/* A beat chip is a small paper tag, so its kind colours are printed inks that read on paper in both themes. */
 .beat-chip {
-  --bc: var(--charcoal-soft);
+  --bc: var(--paper-ink-soft);
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -449,11 +467,11 @@
   padding: 0 8px;
   border: 1px solid color-mix(in srgb, var(--bc) 45%, transparent);
   border-radius: 6px;
-  background: #fffdf7;
-  color: var(--charcoal);
+  background: var(--paper);
+  color: var(--paper-ink);
   font-size: 11px;
   font-weight: 600;
-  box-shadow: 0 1px 0 rgba(42, 47, 69, 0.12);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--paper-ink) 12%, transparent);
 }
 
 .beat-chip .glyph {
@@ -469,55 +487,84 @@
 
 .beat-chip-n {
   flex-shrink: 0;
-  color: var(--st-muted);
+  color: var(--paper-ink-soft);
   font: 600 10px var(--mono);
 }
 
 .beat-chip:hover {
-  border-color: var(--indigo-ink);
+  border-color: var(--accent-ink);
 }
 
 .beat-chip[aria-current='step'] {
-  border-color: var(--indigo-ink);
-  box-shadow: inset 0 -2px 0 var(--indigo-ink);
+  border-color: var(--accent-ink);
+  box-shadow: inset 0 -2px 0 var(--accent-ink);
 }
 
 .beat-chip[aria-pressed='true'] {
-  background: var(--indigo-ink);
-  color: #fffdf7;
+  background: var(--accent-ink);
+  color: var(--paper);
 }
 
 .beat-chip[aria-pressed='true'] :is(.glyph, .beat-chip-n) {
-  color: #fffdf7;
+  color: var(--paper);
 }
 
-:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='request'] {
-  --bc: #3f8a4c;
+.beat-chip[data-kind='request'] {
+  --bc: #397949;
 }
 
-:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='explore'] {
-  --bc: #4c6fd6;
+.beat-chip[data-kind='explore'] {
+  --bc: #3a6aa7;
 }
 
-:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='edit'] {
-  --bc: #6f63d8;
+.beat-chip[data-kind='edit'] {
+  --bc: #a94620;
 }
 
-:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='check'] {
-  --bc: #2f8a8a;
+.beat-chip[data-kind='check'] {
+  --bc: #1d777b;
 }
 
-:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='ask'] {
-  --bc: #b07a12;
+.beat-chip[data-kind='ask'] {
+  --bc: #8b5f00;
 }
 
-:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='skill'] {
-  --bc: #8a5fd0;
+.beat-chip[data-kind='skill'] {
+  --bc: #9a5575;
 }
 
-:is(.beat-chip, .rp-beat, .rp-tally li)[data-kind='error'],
+.beat-chip[data-kind='error'],
 .beat-chip[data-fail] {
-  --bc: #c4584a;
+  --bc: var(--paper-fail);
+}
+
+/* In the right panel the same kinds take the step-kind colours of the active theme. */
+:is(.rp-beat, .rp-tally li)[data-kind='request'] {
+  --bc: var(--k-prompt);
+}
+
+:is(.rp-beat, .rp-tally li)[data-kind='explore'] {
+  --bc: var(--k-read);
+}
+
+:is(.rp-beat, .rp-tally li)[data-kind='edit'] {
+  --bc: var(--k-edit);
+}
+
+:is(.rp-beat, .rp-tally li)[data-kind='check'] {
+  --bc: var(--k-search);
+}
+
+:is(.rp-beat, .rp-tally li)[data-kind='ask'] {
+  --bc: var(--k-input);
+}
+
+:is(.rp-beat, .rp-tally li)[data-kind='skill'] {
+  --bc: var(--k-skill);
+}
+
+:is(.rp-beat, .rp-tally li)[data-kind='error'] {
+  --bc: var(--k-error);
 }
 
 .beat-chip[data-kind='ask'] {
@@ -530,7 +577,7 @@
 
 .journey-empty {
   padding: 10px 14px;
-  color: var(--st-muted);
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -540,7 +587,8 @@
   width: max-content;
   margin-bottom: 6px;
   border-color: transparent;
-  background: rgba(21, 27, 51, 0.94);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  box-shadow: 0 0 0 1px var(--line-soft);
   pointer-events: auto;
 }
 
@@ -579,7 +627,7 @@
   margin-bottom: 12px;
   padding: 6px 10px;
   border-radius: 6px;
-  background: rgba(242, 184, 75, 0.1);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
   color: var(--amber);
 }
 
@@ -611,7 +659,7 @@
 }
 
 .rp-tally li .glyph {
-  color: color-mix(in srgb, var(--bc, var(--muted)) 55%, var(--lavender));
+  color: var(--bc, var(--muted));
 }
 
 .rp-kind {
@@ -635,16 +683,16 @@
 
 .rp-kind[data-kind='modified'],
 .rp-kind[data-kind='other'] {
-  --sc: var(--cornflower);
+  --sc: var(--denim);
 }
 
 .rp-kind[data-kind='deleted'] {
-  --sc: var(--coral);
+  --sc: var(--danger);
   border-style: dashed;
 }
 
 .rp-kind[data-kind='renamed'] {
-  --sc: var(--lavender);
+  --sc: var(--renamed);
 }
 
 .rp-kind[data-kind^='touched'] {
@@ -675,12 +723,12 @@
 }
 
 button:is(.rp-chapter, .rp-area, .rp-file, .rp-beat):hover {
-  background: var(--ink-3);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 :is(.rp-chapter, .rp-beat)[aria-current='step'] {
-  background: var(--ink-3);
-  box-shadow: inset 2px 0 0 var(--lavender);
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 li.rp-file {
@@ -707,11 +755,11 @@ li.rp-file {
 
 .rp-beat .glyph {
   flex-shrink: 0;
-  color: color-mix(in srgb, var(--bc, var(--muted)) 55%, var(--lavender));
+  color: var(--bc, var(--muted));
 }
 
 .rp-fail {
-  color: var(--coral);
+  color: var(--danger);
 }
 
 .rp-nav {
@@ -784,20 +832,22 @@ li.rp-file {
 
 /* Areas that changed or are in focus keep a readable label when the whole board is fitted. */
 .ri:is([data-changed], [data-lit], [data-selected]):not([data-dim]) .ri-name {
+  fill: var(--paper-ink);
   font-size: calc(9.5px * var(--ta, 1));
   paint-order: stroke;
-  stroke: var(--ivory);
+  stroke: var(--paper);
   stroke-width: calc(3px * var(--ta, 1));
   stroke-linejoin: round;
 }
 
 .ri:is([data-changed], [data-lit], [data-selected]):not([data-dim]) .ri-count {
+  fill: var(--paper-ink-soft);
   font-size: calc(8.5px * var(--ta, 1));
 }
 
 .ri:is([data-changed], [data-lit], [data-selected]):not([data-dim]) .ri-count {
   paint-order: stroke;
-  stroke: var(--ivory);
+  stroke: var(--paper);
   stroke-width: calc(3px * var(--ta, 1));
 }
 

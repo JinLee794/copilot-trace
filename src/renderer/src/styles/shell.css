@@ -44,7 +44,7 @@
   height: 42px;
   padding: 0 12px 0 16px;
   border-bottom: 1px solid var(--line-soft);
-  background: var(--ink-1);
+  background: var(--desk);
   -webkit-app-region: drag;
   user-select: none;
 }
@@ -79,12 +79,12 @@
   padding: 0 10px 0 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--ink-2);
+  background: var(--panel);
   transition: border-color 0.12s;
 }
 
 .session-button:hover {
-  border-color: var(--lavender-deep);
+  border-color: var(--accent-deep);
 }
 
 .session-button .glyph {
@@ -173,7 +173,7 @@
   left: 10px;
   height: 2px;
   border-radius: 2px 2px 0 0;
-  background: var(--lavender);
+  background: var(--accent);
 }
 
 .topbar-tools {
@@ -219,7 +219,7 @@
   min-height: 42px;
   padding: 7px 14px;
   border-bottom: 1px solid var(--line-soft);
-  background: var(--ink-1);
+  background: var(--desk);
 }
 
 .chips {
@@ -256,14 +256,14 @@
 
 .chip:hover:not(:disabled),
 .filter-toggle:hover:not(:disabled) {
-  border-color: var(--lavender-deep);
+  border-color: var(--accent-deep);
   color: var(--text);
 }
 
 .chip[aria-pressed='true'],
 .filter-toggle[aria-pressed='true'] {
-  border-color: color-mix(in srgb, var(--lavender) 38%, var(--line));
-  background: var(--ink-3);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  background: var(--raised);
   color: var(--text);
 }
 
@@ -280,6 +280,11 @@
 .chip .count,
 .filter-toggle .count {
   color: inherit;
+}
+
+/* The count steps back from the label only on a pressed chip, where the label is full ink; unpressed, it is already the muted ink. */
+.chip[aria-pressed='true'] .count,
+.filter-toggle[aria-pressed='true'] .count {
   opacity: 0.75;
 }
 
@@ -330,11 +335,11 @@
 }
 
 .ext-option:hover {
-  background: var(--ink-3);
+  background: var(--raised);
 }
 
 .ext-option[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--lavender) 12%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .ext-name {
@@ -346,7 +351,7 @@
 }
 
 .ext-option .glyph {
-  color: var(--lavender);
+  color: var(--accent);
 }
 
 /* Status bar */
@@ -359,7 +364,7 @@
   height: 26px;
   padding: 0 14px;
   border-top: 1px solid var(--line-soft);
-  background: var(--ink-0);
+  background: var(--well);
   color: var(--muted);
   font-size: 11.5px;
   white-space: nowrap;
@@ -383,7 +388,7 @@
 }
 
 .statusbar-report:hover {
-  background: var(--ink-3);
+  background: var(--raised);
   color: var(--text);
 }
 
@@ -479,7 +484,7 @@
   width: 34px;
   height: 20px;
   border-radius: 999px;
-  background: var(--ink-4);
+  background: var(--field-edge);
   transition: background-color 0.15s;
 }
 
@@ -495,10 +500,11 @@
 }
 
 .switch[aria-checked='true'] .switch-track {
-  background: var(--lavender-deep);
+  background: var(--accent-deep);
 }
 
 .switch[aria-checked='true'] .switch-knob {
+  background: var(--on-accent);
   transform: translateX(14px);
 }
 
@@ -549,7 +555,7 @@
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--ink-1);
+  background: var(--raised);
   box-shadow: var(--shadow-pop);
   font-size: 12px;
   pointer-events: none;
@@ -598,12 +604,13 @@
     margin-left: auto;
   }
 
-  /* Three tabs and the search field share the top bar; the field is the part that can give. */
+  /* Three tabs, the pull request button and the search field share the top bar; the field is the part that can give. The
+     smallest window (960 px) leaves it about 100 px. */
   .tabs button {
     padding: 0 10px;
   }
 
   .search {
-    min-width: 120px;
+    min-width: 96px;
   }
 }

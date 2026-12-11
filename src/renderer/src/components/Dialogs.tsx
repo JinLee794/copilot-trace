@@ -1,53 +1,15 @@
-// Modal dialogs: the import report, the help sheet and the session picker. They use the platform <dialog> element, so
-// focus is trapped, Escape closes them and focus returns to whatever opened them.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
+// Modal dialogs: the import report, the help sheet and the session picker. The pull request dialog lives with the other
+// pull request views. They share one <dialog> shell (see Modal.tsx).
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { formatBytes, formatDateTime, plural } from '@core/format'
 import type { ImportDiagnostic, SessionSummary } from '@core/types'
 import { openDemo, openFileDialog, openSessionById, refreshSessions } from '../actions'
 import { native } from '../bridge'
-import { setState, useTrace } from '../store'
+import { PrDialog } from '../pr/PrDialog'
+import { useTrace } from '../store'
 import { Glyph } from './glyphs'
 import { useVirtual } from './hooks'
-
-function ModalShell({ title, wide, children }: { title: string; wide?: boolean; children: ReactNode }): ReactElement {
-  const ref = useRef<HTMLDialogElement>(null)
-
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    if (!el.open) el.showModal()
-    el.querySelector<HTMLElement>('[data-autofocus]')?.focus()
-    return () => {
-      if (el.open) el.close()
-      if (opener?.isConnected) opener.focus()
-    }
-  }, [])
-
-  const close = (): void => setState({ dialog: null })
-  return (
-    <dialog
-      ref={ref}
-      className="modal"
-      data-wide={wide ? '' : undefined}
-      aria-labelledby="modal-title"
-      onClose={close}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) close()
-      }}
-    >
-      <div className="modal-card">
-        <div className="modal-head">
-          <h2 id="modal-title">{title}</h2>
-          <button type="button" className="icon-button" aria-label="Close" onClick={close}>
-            <Glyph name="close" size={16} />
-          </button>
-        </div>
-        <div className="modal-body">{children}</div>
-      </div>
-    </dialog>
-  )
-}
+import { ModalShell } from './Modal'
 
 /* ---------------------------------------------------------------- import report */
 
@@ -183,6 +145,11 @@ const MAP_SHORTCUTS: Array<[string, string]> = [
   ['Drag  Scroll  Double-click', 'Pan, zoom and fit with the pointer']
 ]
 
+const PR_SHORTCUTS: Array<[string, string]> = [
+  ['↑  ↓  Page Up  Page Down  Home  End', 'Move through the review feedback list; in the changed files they select the file'],
+  ['Enter  Space', 'Open the focused thread or comment in the feedback list']
+]
+
 function KeyList({ items }: { items: Array<[string, string]> }): ReactElement {
   return (
     <dl className="keys">
@@ -211,6 +178,8 @@ function HelpDialog(): ReactElement {
       <KeyList items={REVIEW_SHORTCUTS} />
       <h3 className="sec-title">Architecture tab</h3>
       <KeyList items={MAP_SHORTCUTS} />
+      <h3 className="sec-title">Pull request review</h3>
+      <KeyList items={PR_SHORTCUTS} />
 
       <h3 className="sec-title">What you are looking at</h3>
       <dl className="defs">
@@ -230,6 +199,9 @@ function HelpDialog(): ReactElement {
       <p className="note">Steps are spaced by order, not by clock time, and long gaps are shown as breaks. A quiet interval means nothing was recorded. It is not evidence of what Copilot was thinking.</p>
       <p className="note">
         On the Architecture tab, Derived means read from the repository&apos;s files by a fixed rule, such as an import that resolves to a file or a route declared in code. Heuristic is a reading of what those facts probably mean, such as which tier a folder belongs to or whether a file looks unused. Recorded is used there only for what the session log says the session did.
+      </p>
+      <p className="note">
+        For a pull request, GitHub record means a value GitHub returned for that pinned revision: its files, line counts, threads and who wrote them. Derived and Heuristic keep the meanings above. A comment is what its author wrote: a claim or a question, not a defect TRACE has confirmed.
       </p>
       <p className="note">Model reasoning is never read or shown. Everything in the log is displayed as plain text, and nothing in it is ever run.</p>
     </ModalShell>
@@ -377,5 +349,6 @@ export function Dialogs(): ReactElement | null {
   if (dialog === 'report') return <ReportDialog />
   if (dialog === 'help') return <HelpDialog />
   if (dialog === 'sessions') return <SessionsDialog />
+  if (dialog === 'pr') return <PrDialog />
   return null
 }

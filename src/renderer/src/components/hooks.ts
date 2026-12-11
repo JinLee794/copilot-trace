@@ -8,8 +8,8 @@ export interface Virtual {
   start: number
   end: number
   total: number
-  /** Scrolls just far enough to bring a row into view. */
-  reveal: (index: number) => void
+  /** Scrolls just far enough to bring a row into view, or (`center`) puts it in the middle when it is not already visible. */
+  reveal: (index: number, center?: boolean) => void
 }
 
 /**
@@ -48,11 +48,14 @@ export function useVirtual(count: number, rowHeight: number, overscan = 8): Virt
   }, [])
 
   const reveal = useCallback(
-    (index: number) => {
+    (index: number, center = false) => {
       const el = element.current
       if (!el) return
       const top = index * rowHeight
-      if (top < el.scrollTop) el.scrollTop = top
+      const hidden = top < el.scrollTop || top + rowHeight > el.scrollTop + el.clientHeight
+      if (center) {
+        if (hidden) el.scrollTop = Math.max(0, top - (el.clientHeight - rowHeight) / 2)
+      } else if (top < el.scrollTop) el.scrollTop = top
       else if (top + rowHeight > el.scrollTop + el.clientHeight) el.scrollTop = top + rowHeight - el.clientHeight
     },
     [rowHeight]

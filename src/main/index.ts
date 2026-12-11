@@ -1,6 +1,7 @@
-import { app, BrowserWindow, session } from 'electron'
+import { app, BrowserWindow, nativeTheme, session, shell } from 'electron'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { externalLink } from './github'
 import { registerIpc } from './ipc'
 import { parseFile } from './parseFile'
 import { SessionService } from './sessions'
@@ -17,7 +18,8 @@ function createWindow(): BrowserWindow {
     minHeight: 620,
     show: false,
     title: 'TRACE',
-    backgroundColor: '#0f1426',
+    // The desk colour of the operating system's current theme, for the moment before the page has painted. The page itself follows the saved setting.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151210' : '#ece8e0',
     ...(mac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 14 } } : {}),
     webPreferences: {
       preload: join(here, '../preload/index.cjs'),
@@ -30,8 +32,13 @@ function createWindow(): BrowserWindow {
     }
   })
 
-  // The window only ever shows our own page: no navigation, no pop-ups, no embedded content.
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  // The window only ever shows our own page: no navigation, no pop-ups, no embedded content. The one thing a link can
+  // do is open a GitHub page (a pull request, a comment) in the person's own browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    const link = externalLink(url)
+    if (link !== null) void shell.openExternal(link)
+    return { action: 'deny' }
+  })
   win.webContents.on('will-navigate', (event) => event.preventDefault())
   win.webContents.on('will-attach-webview', (event) => event.preventDefault())
   win.once('ready-to-show', () => win.show())

@@ -19,13 +19,19 @@ export function changesDescribe(changes: ChangesState, repo: RepoInfo | null, so
   return changes.head === head
 }
 
-/** What a session did and what its final changes touched, joined to the map's parts. Null until a map exists. */
+/**
+ * What a session did and what its final changes touched, joined to the map's parts. Null until a map exists.
+ * With a pull request open the session's recorded files are left out: the map describes the pull request head, and a
+ * path some other session read would be pinned on a snapshot it was never read from.
+ */
 export function useOverlay(): Overlay | null {
   const map = useTrace((s) => s.archMap.map)
   const repo = useTrace((s) => s.archMap.repo)
   const source = useTrace((s) => s.archMap.source)
-  const files = useTrace((s) => s.session?.files)
+  const sessionFiles = useTrace((s) => s.session?.files)
+  const prMode = useTrace((s) => s.pr.opened !== null)
   const changes = useTrace((s) => s.changes)
+  const files = prMode ? undefined : sessionFiles
   const changed = changesDescribe(changes, repo, source) ? changes.set?.files : undefined
   return useMemo(() => (map ? buildOverlay(map, files ?? [], changed ?? []) : null), [map, files, changed])
 }

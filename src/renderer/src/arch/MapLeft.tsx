@@ -5,6 +5,7 @@ import { TIER_INFO, TIER_ORDER, type CodebaseMap } from '@core/arch/types'
 import { compact } from '@core/arch/scene'
 import { plural } from '@core/format'
 import { WORKTREE_HEAD } from '@core/gitTypes'
+import { shortSha } from '@core/pr'
 import { native } from '../bridge'
 import { RefOptions } from '../components/ChangesView'
 import { chooseMapRepository, pickMap, retryMap, setMapList, setMapSource } from '../mapActions'
@@ -141,6 +142,7 @@ function Entries({ map, query }: { map: CodebaseMap; query: string }): ReactElem
 export function MapLeft(): ReactElement {
   const state = useTrace((s) => s.archMap)
   const handle = useTrace((s) => s.handle)
+  const prOpened = useTrace((s) => s.pr.opened)
   const { status, repo, source, map, list, query } = state
   const canChoose = native !== null && handle !== null
   const busy = status === 'locating' || status === 'loading'
@@ -155,31 +157,53 @@ export function MapLeft(): ReactElement {
         {map && <span className="panel-meta">{plural(map.nodes.length, 'part')}</span>}
       </div>
       <div className="map-body" aria-busy={busy}>
-        {repo && (
+        {prOpened ? (
+          // The map reads the pinned head commit of the pull request: there is no other state to choose.
           <div className="map-source">
-            <label className="range-field">
-              <span>Read</span>
-              <select value={source} onChange={(e) => setMapSource(e.target.value)} disabled={busy}>
-                {(repo.dirty || source === WORKTREE_HEAD) && <option value={WORKTREE_HEAD}>{repo.dirty ? 'Working tree (uncommitted)' : 'Working tree'}</option>}
-                <RefOptions refs={repo.refs} current={source} />
-              </select>
-            </label>
-            <div className="map-source-actions">
-              <button type="button" className="link-button" disabled={busy} onClick={() => void retryMap()}>
-                Analyze again
-              </button>
-              {canChoose && (
-                <button type="button" className="link-button" disabled={busy} onClick={() => void chooseMapRepository()}>
-                  Use a different repository…
+            <p className="pr-map-source">
+              <strong>{prOpened.snapshot.key}</strong>, read at head {shortSha(prOpened.snapshot.headSha)}
+            </p>
+            {repo && (
+              <div className="map-source-actions">
+                <button type="button" className="link-button" disabled={busy} onClick={() => void retryMap()}>
+                  Analyze again
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
+        ) : (
+          repo && (
+            <div className="map-source">
+              <label className="range-field">
+                <span>Read</span>
+                <select value={source} onChange={(e) => setMapSource(e.target.value)} disabled={busy}>
+                  {(repo.dirty || source === WORKTREE_HEAD) && <option value={WORKTREE_HEAD}>{repo.dirty ? 'Working tree (uncommitted)' : 'Working tree'}</option>}
+                  <RefOptions refs={repo.refs} current={source} />
+                </select>
+              </label>
+              <div className="map-source-actions">
+                <button type="button" className="link-button" disabled={busy} onClick={() => void retryMap()}>
+                  Analyze again
+                </button>
+                {canChoose && (
+                  <button type="button" className="link-button" disabled={busy} onClick={() => void chooseMapRepository()}>
+                    Use a different repository…
+                  </button>
+                )}
+              </div>
+            </div>
+          )
         )}
 
         {!map && (
           <p className="empty-note" role="status">
-            {status === 'no-repo' ? 'No repository was found for this session.' : status === 'error' ? 'The repository could not be analyzed.' : 'Reading the repository…'}
+            {status === 'no-repo'
+              ? prOpened
+                ? 'The architecture map needs a local clone of this repository.'
+                : 'No repository was found for this session.'
+              : status === 'error'
+                ? 'The repository could not be analyzed.'
+                : 'Reading the repository…'}
           </p>
         )}
 

@@ -16,6 +16,7 @@ import { readEvidence, type EvidenceSource } from '../../main/evidenceReader'
 import { GitError } from '../../main/git'
 import { ServiceError } from '../../main/sessions'
 import { redactHome } from '../../core/paths'
+import { PrError } from '../../core/pr'
 import { API_METHODS, CLIENT_HEADER, type ApiMethod, type CanvasCommand, type CanvasHello, type CanvasRenderer, type CanvasTab, type PanelReport, type RepoChoice } from '../protocol'
 import { isDirectory, type SourceSpec, type TraceHub, type HubStats } from './hub'
 import { sanitizeReport } from './report'
@@ -153,6 +154,8 @@ class Panel {
   restore: { ref: string; label: string; tab: CanvasTab } | null = null
   loadAbort: AbortController | null = null
   readonly inflight = new Set<AbortController>()
+  /** The pull-request snapshots this panel opened. It may use and close only those, and they close with it. */
+  readonly pullRequests = new Set<string>()
   readonly waiters = new Set<ReportWaiter>()
   lastInput = ''
   /** The view key this panel's page holds or waits for a live 3D scene under, if any. */
@@ -465,6 +468,8 @@ export class TraceEngine {
 
   private forget(panel: Panel): void {
     this.releaseScene(panel)
+    for (const id of panel.pullRequests) this.hub.pr.close(id)
+    panel.pullRequests.clear()
     panel.dispose()
     this.panels.delete(panel.instanceId)
     this.byToken.delete(panel.token)
@@ -652,6 +657,7 @@ export class TraceEngine {
 
   private async call(panel: Panel, method: Exclude<ApiMethod, 'loadSession'>, args: unknown[], signal: AbortSignal, clientId: string): Promise<unknown> {
     const git = this.hub.git
+    const pr = this.hub.pr
     const entry = (handle: unknown): HandleEntry => {
       const found = typeof handle === 'string' ? panel.handles.get(handle) : undefined
       if (!found) throw new ServiceError('unknown-handle', 'That session is no longer open.')
@@ -691,11 +697,36 @@ export class TraceEngine {
       case 'compare':
         return git.compare(str(args[0]), str(args[1]), str(args[2]))
       case 'fileDiff':
-        return git.diff(str(args[0]), str(args[1]))
+        return pr.ownsCompare(args[0]) ? pr.diff(args[0], args[1], signal) : git.diff(str(args[0]), str(args[1]))
       case 'fileContent':
-        return git.content(str(args[0]), str(args[1]), args[2] === 'base' ? 'base' : 'head')
+        return pr.ownsCompare(args[0]) ? pr.content(args[0], args[1], args[2], signal) : git.content(str(args[0]), str(args[1]), args[2] === 'base' ? 'base' : 'head')
       case 'analyzeCodebase':
         return this.hub.analyze(str(args[0]), str(args[1]), signal)
+      case 'openPullRequest': {
+        const opened = await this.hub.openPullRequest(panel.instanceId, str(args[0]), typeof args[1] === 'string' ? args[1] : null, signal)
+        panel.pullRequests.add(opened.snapshot.id)
+        // A panel keeps a few snapshots at most, the service's own limit; one it no longer holds is already released.
+        for (const id of panel.pullRequests) if (id !== opened.snapshot.id && !this.hub.pr.has(id)) panel.pullRequests.delete(id)
+        return opened
+      }
+      case 'repinPullRequest': {
+        const id = this.ownedPullRequest(panel, args[0])
+        const opened = await this.hub.repinPullRequest(id, signal)
+        panel.pullRequests.delete(id)
+        panel.pullRequests.add(opened.snapshot.id)
+        return opened
+      }
+      case 'checkPullRequest':
+        return pr.check(this.ownedPullRequest(panel, args[0]), signal)
+      case 'loadPrFeedback':
+        return pr.feedback(this.ownedPullRequest(panel, args[0]), args[1], args[2], signal)
+      case 'getPrDetail':
+        return pr.detail(this.ownedPullRequest(panel, args[0]), args[1], args[2], signal)
+      case 'closePullRequest': {
+        const id = str(args[0])
+        if (panel.pullRequests.delete(id)) pr.close(id)
+        return null
+      }
       case 'sceneSlot':
         return this.sceneSlot(panel, clientId, args[0] === true)
       case 'reportState': {
@@ -704,6 +735,14 @@ export class TraceEngine {
         return null
       }
     }
+  }
+
+  /** A snapshot id this panel opened, so one panel cannot read or close another panel's pull request by guessing. */
+  private ownedPullRequest(panel: Panel, value: unknown): string {
+    if (typeof value !== 'string' || !panel.pullRequests.has(value)) {
+      throw new PrError('unknown-snapshot', 'This pull request revision is no longer open. Open the pull request again.')
+    }
+    return value
   }
 
   private async repositoryChoices(panel: Panel, handle: unknown): Promise<RepoChoice[]> {

@@ -1,7 +1,12 @@
 /* The Copilot canvas host: the desktop layout, fitted into a side panel. Only applies under html[data-host='canvas']. */
 
+/* Concrete colours rather than light-dark(): the host reads this value as a colour, so it must not be a function. */
 :root[data-host='canvas'] {
-  --status-bar-color: #0f1426;
+  --status-bar-color: #ece8e0;
+}
+
+:root[data-host='canvas'][data-scheme='dark'] {
+  --status-bar-color: #151210;
 }
 
 html[data-host='canvas'] .workspace {
@@ -21,8 +26,8 @@ html[data-host='canvas'] .workspace {
   padding: 10px 14px;
   border: 1px solid var(--line-soft);
   border-radius: 8px;
-  background: var(--ink-3);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.4);
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
   color: var(--text);
   font-size: 13px;
   transform: translateX(-50%);
@@ -36,7 +41,7 @@ html[data-host='canvas'] .workspace {
   overflow: auto;
   border: 1px solid var(--line-soft);
   border-radius: 8px;
-  background: var(--ink-1);
+  background: var(--desk);
   list-style: none;
 }
 
@@ -60,7 +65,7 @@ html[data-host='canvas'] .workspace {
 
 .repo-row:hover:not(:disabled),
 .repo-row:focus-visible {
-  background: var(--ink-3);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .repo-row[aria-busy='true'] {
@@ -83,7 +88,7 @@ html[data-host='canvas'] .workspace {
     bottom: 0;
     left: 0;
     width: min(300px, 82vw);
-    box-shadow: 12px 0 32px rgb(0 0 0 / 0.45);
+    box-shadow: 12px 0 32px var(--cast);
     transform: translateX(-102%);
     visibility: hidden;
     transition:

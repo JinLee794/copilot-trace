@@ -4,7 +4,7 @@ import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, 
 import { formatDuration } from '@core/format'
 import { isQuestion } from '@core/playback'
 import type { TraceStep } from '@core/types'
-import { FONT, KIND_COLOR, MONO, PAPER, extSwatch } from './theme'
+import { CARD_KIND, CARD_KIND_INK, FONT, MONO, PAPER, extSwatch } from './theme'
 
 export const CARD_PX_W = 288
 export const CARD_PX_H = 360
@@ -173,7 +173,7 @@ function glyphDoc(ctx: Ctx, cx: number, cy: number, s: number, color: string): v
 
 function tile(ctx: Ctx, cx: number, cy: number, size: number, fill: string): void {
   ctx.save()
-  ctx.shadowColor = 'rgba(70,52,30,0.28)'
+  ctx.shadowColor = `rgba(${PAPER.shadow}, 0.28)`
   ctx.shadowBlur = 10
   ctx.shadowOffsetY = 5
   ctx.fillStyle = fill
@@ -239,8 +239,8 @@ function cardBody(ctx: Ctx, seed: number, tint: string | null): void {
   rr(ctx, 7, 18, 262, 332, 22)
   ctx.fill()
   const g = ctx.createLinearGradient(0, 10, 0, 342)
-  g.addColorStop(0, '#fdfaf0')
-  g.addColorStop(1, '#f1e8d2')
+  g.addColorStop(0, PAPER.cardTop)
+  g.addColorStop(1, PAPER.cardBottom)
   ctx.fillStyle = g
   rr(ctx, 14, 10, 262, 332, 22)
   ctx.fill()
@@ -252,7 +252,7 @@ function cardBody(ctx: Ctx, seed: number, tint: string | null): void {
   ctx.save()
   rr(ctx, 14, 10, 262, 332, 22)
   ctx.clip()
-  ctx.strokeStyle = 'rgba(120,96,56,0.10)'
+  ctx.strokeStyle = PAPER.cardFibre
   ctx.lineWidth = 1
   for (let i = 0; i < 60; i++) {
     const x = 14 + rand() * 262
@@ -263,7 +263,7 @@ function cardBody(ctx: Ctx, seed: number, tint: string | null): void {
     ctx.stroke()
   }
   ctx.restore()
-  ctx.strokeStyle = 'rgba(90,70,40,0.22)'
+  ctx.strokeStyle = PAPER.cardEdge
   ctx.lineWidth = 2
   rr(ctx, 14, 10, 262, 332, 22)
   ctx.stroke()
@@ -296,9 +296,9 @@ function paintFileTile(ctx: Ctx, step: TraceStep): void {
     const wd = ctx.measureText(del).width
     const x0 = 144 - (wa + wd + 16) / 2
     ctx.textAlign = 'left'
-    ctx.fillStyle = PAPER.sageDeep
+    ctx.fillStyle = PAPER.pass
     ctx.fillText(add, x0, 238)
-    ctx.fillStyle = PAPER.coralDeep
+    ctx.fillStyle = PAPER.fail
     ctx.fillText(del, x0 + wa + 16, 238)
   } else if (step.paths.length > 1) {
     ctx.fillStyle = PAPER.inkSoft
@@ -313,26 +313,26 @@ function paintToolTile(ctx: Ctx, step: TraceStep): void {
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   if (step.kind === 'command') {
-    tile(ctx, 144, 98, 108, validation ? (failed ? PAPER.coralDeep : PAPER.sageDeep) : PAPER.ink)
+    tile(ctx, 144, 98, 108, validation ? (failed ? PAPER.fail : PAPER.pass) : PAPER.ink)
     if (validation) (failed ? glyphCross : glyphCheck)(ctx, 144, 98, 108, '#ffffff')
-    else glyphTerminal(ctx, 144, 98, 108, '#e8eaf6')
+    else glyphTerminal(ctx, 144, 98, 108, '#f3ede0')
   } else if (step.kind === 'search') {
-    tile(ctx, 144, 98, 108, '#6fb3c9')
+    tile(ctx, 144, 98, 108, CARD_KIND.search)
     glyphSearch(ctx, 144, 98, 108, '#ffffff')
   } else if (step.kind === 'skill') {
-    tile(ctx, 144, 98, 108, '#b08fe8')
+    tile(ctx, 144, 98, 108, CARD_KIND.skill)
     glyphSpark(ctx, 144, 98, 108, '#ffffff')
   } else if (step.kind === 'prompt') {
-    tile(ctx, 144, 98, 108, '#6fae7a')
+    tile(ctx, 144, 98, 108, CARD_KIND.prompt)
     glyphBubble(ctx, 144, 98, 108, '#ffffff')
   } else if (step.kind === 'reply') {
-    tile(ctx, 144, 98, 108, '#98a0c4')
+    tile(ctx, 144, 98, 108, CARD_KIND.other)
     glyphBubble(ctx, 144, 98, 108, '#ffffff')
   } else if (step.kind === 'error') {
-    tile(ctx, 144, 98, 108, PAPER.coral)
+    tile(ctx, 144, 98, 108, CARD_KIND.error)
     glyphCross(ctx, 144, 98, 108, '#ffffff')
   } else {
-    tile(ctx, 144, 98, 108, '#a9a3c9')
+    tile(ctx, 144, 98, 108, CARD_KIND.other)
     glyphDoc(ctx, 144, 98, 108, '#ffffff')
   }
 
@@ -358,10 +358,10 @@ function paintFlag(ctx: Ctx, step: TraceStep): void {
   ctx.fillStyle = PAPER.cardboard
   ctx.fillRect(48, 50, 12, 236)
   ctx.save()
-  ctx.shadowColor = 'rgba(90,60,10,0.3)'
+  ctx.shadowColor = `rgba(${PAPER.shadow}, 0.3)`
   ctx.shadowBlur = 10
   ctx.shadowOffsetY = 5
-  ctx.fillStyle = PAPER.amber
+  ctx.fillStyle = PAPER.flag
   ctx.beginPath()
   ctx.moveTo(54, 50)
   ctx.lineTo(262, 40)
@@ -370,7 +370,7 @@ function paintFlag(ctx: Ctx, step: TraceStep): void {
   ctx.closePath()
   ctx.fill()
   ctx.restore()
-  ctx.fillStyle = '#e2a53a'
+  ctx.fillStyle = PAPER.flagFold
   ctx.beginPath()
   ctx.moveTo(54, 50)
   ctx.lineTo(80, 49)
@@ -394,9 +394,9 @@ function paintFlag(ctx: Ctx, step: TraceStep): void {
   ctx.beginPath()
   ctx.rect(40, 232, 204, 40)
   ctx.clip()
-  ctx.fillStyle = '#f4ecd8'
+  ctx.fillStyle = PAPER.barrier
   ctx.fillRect(40, 232, 204, 40)
-  ctx.fillStyle = PAPER.lavenderDeep
+  ctx.fillStyle = PAPER.barrierStripe
   for (let x = 30; x < 260; x += 44) {
     ctx.beginPath()
     ctx.moveTo(x, 272)
@@ -406,7 +406,7 @@ function paintFlag(ctx: Ctx, step: TraceStep): void {
     ctx.fill()
   }
   ctx.restore()
-  ctx.strokeStyle = 'rgba(90,70,40,0.3)'
+  ctx.strokeStyle = PAPER.cardEdge
   ctx.lineWidth = 2
   ctx.strokeRect(40, 232, 204, 40)
   const text = (question ? step.title : (step.detail ?? step.title)) || ''
@@ -424,7 +424,7 @@ function paintQuiet(ctx: Ctx, step: TraceStep): void {
   ctx.save()
   rr(ctx, 14, 10, 262, 332, 22)
   ctx.clip()
-  ctx.strokeStyle = 'rgba(160,138,96,0.35)'
+  ctx.strokeStyle = PAPER.quietStripe
   ctx.lineWidth = 6
   for (let x = -340; x < 300; x += 26) {
     ctx.beginPath()
@@ -434,12 +434,12 @@ function paintQuiet(ctx: Ctx, step: TraceStep): void {
   }
   ctx.restore()
   ctx.setLineDash([12, 9])
-  ctx.strokeStyle = '#a58f5f'
+  ctx.strokeStyle = PAPER.quietDash
   ctx.lineWidth = 4
   rr(ctx, 22, 18, 246, 316, 18)
   ctx.stroke()
   ctx.setLineDash([])
-  ctx.fillStyle = 'rgba(251,246,234,0.94)'
+  ctx.fillStyle = PAPER.label
   rr(ctx, 40, 110, 210, 130, 16)
   ctx.fill()
   ctx.textAlign = 'center'
@@ -456,21 +456,21 @@ function paintQuiet(ctx: Ctx, step: TraceStep): void {
 
 function overlays(ctx: Ctx, step: TraceStep): void {
   if (step.status === 'failed') {
-    ctx.strokeStyle = PAPER.coralDeep
+    ctx.strokeStyle = PAPER.danger
     ctx.lineWidth = 6
     rr(ctx, 14, 10, 262, 332, 22)
     ctx.stroke()
     ctx.save()
     ctx.translate(196, 286)
     ctx.rotate(-0.17)
-    ctx.fillStyle = 'rgba(251,246,234,0.88)'
+    ctx.fillStyle = PAPER.label
     rr(ctx, -74, -24, 148, 48, 8)
     ctx.fill()
-    ctx.strokeStyle = PAPER.coralDeep
+    ctx.strokeStyle = PAPER.danger
     ctx.lineWidth = 5
     rr(ctx, -74, -24, 148, 48, 8)
     ctx.stroke()
-    ctx.fillStyle = PAPER.coralDeep
+    ctx.fillStyle = PAPER.danger
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.font = font(850, 32)
@@ -483,19 +483,19 @@ function overlays(ctx: Ctx, step: TraceStep): void {
     rr(ctx, 20, 16, 250, 320, 18)
     ctx.stroke()
     ctx.setLineDash([])
-    pill(ctx, 144, 286, 'UNFINISHED', '#e9e3d2', PAPER.inkSoft, 20, true)
+    pill(ctx, 144, 286, 'UNFINISHED', PAPER.pillIdle, PAPER.inkSoft, 20, true)
   }
   const retry = step.flags.some((f) => f.id === 'retry')
   const correction = step.flags.some((f) => f.id === 'course-correction')
-  if (retry) pill(ctx, 224, 36, 'RETRY', PAPER.lavender, '#3d3680', 19)
-  else if (correction) pill(ctx, 198, 36, 'CORRECTION', '#c9e3cc', '#2f6a3a', 18, true)
+  if (retry) pill(ctx, 224, 36, 'RETRY', PAPER.pillRetry, PAPER.pillRetryInk, 19)
+  else if (correction) pill(ctx, 198, 36, 'CORRECTION', PAPER.pillFix, PAPER.pillFixInk, 18, true)
 }
 
 export function paintCard(step: TraceStep): HTMLCanvasElement {
   const [canvas, ctx] = make(CARD_PX_W, CARD_PX_H)
   const flag = step.kind === 'input'
   if (step.kind === 'quiet') {
-    cardBody(ctx, step.index, 'rgba(240,228,200,0.65)')
+    cardBody(ctx, step.index, PAPER.cardQuiet)
     paintQuiet(ctx, step)
   } else if (flag) {
     cardBody(ctx, step.index, null)
@@ -505,9 +505,8 @@ export function paintCard(step: TraceStep): HTMLCanvasElement {
     if (step.kind === 'read' || step.kind === 'edit') paintFileTile(ctx, step)
     else paintToolTile(ctx, step)
     if (step.status !== 'failed' && step.status !== 'unfinished') {
-      // Operation tag at the foot of the card.
-      const color = KIND_COLOR[step.kind]
-      pill(ctx, 144, 312, opLabel(step), color + '2e', step.kind === 'command' ? PAPER.ink : color === '#98a0c4' ? PAPER.inkSoft : color, 20)
+      // Operation tag at the foot of the card: the kind's colour as a tint, its ink-shaded twin as the text.
+      pill(ctx, 144, 312, opLabel(step), CARD_KIND[step.kind] + '2e', CARD_KIND_INK[step.kind], 20)
     }
   }
   overlays(ctx, step)
@@ -539,7 +538,7 @@ function headPath(ctx: Ctx): void {
 function drawAvatar(ctx: Ctx, mood: Mood): void {
   // Die-cut border: the silhouette stroked thick in cream, with a faint cardboard outline.
   ctx.save()
-  ctx.shadowColor = 'rgba(40,30,70,0.32)'
+  ctx.shadowColor = PAPER.avatarShadow
   ctx.shadowBlur = 12
   ctx.shadowOffsetY = 7
   headPath(ctx)
@@ -558,24 +557,24 @@ function drawAvatar(ctx: Ctx, mood: Mood): void {
   ctx.fill()
 
   const hg = ctx.createLinearGradient(0, -70, 0, 70)
-  hg.addColorStop(0, '#363c5a')
-  hg.addColorStop(1, '#232840')
+  hg.addColorStop(0, PAPER.avatarHeadTop)
+  hg.addColorStop(1, PAPER.avatarHeadBottom)
   ctx.fillStyle = hg
   ctx.beginPath()
   ctx.roundRect(-82, -70, 164, 140, 54)
   ctx.fill()
-  ctx.fillStyle = PAPER.cornflower
+  ctx.fillStyle = PAPER.avatarEar
   ctx.beginPath()
   ctx.roundRect(-98, -24, 22, 50, 10)
   ctx.roundRect(76, -24, 22, 50, 10)
   ctx.fill()
 
-  // Goggles: a dark visor with a lavender rim and two eyes.
-  ctx.fillStyle = '#171b2c'
+  // Goggles: a dark visor with an accent rim and two eyes.
+  ctx.fillStyle = PAPER.avatarVisor
   ctx.beginPath()
   ctx.roundRect(-66, -42, 132, 70, 35)
   ctx.fill()
-  ctx.strokeStyle = PAPER.lavender
+  ctx.strokeStyle = PAPER.accent
   ctx.lineWidth = 9
   ctx.stroke()
 
@@ -605,7 +604,7 @@ function drawAvatar(ctx: Ctx, mood: Mood): void {
       ctx.fill()
     }
     if (mood === 'wait') {
-      ctx.fillStyle = '#232840'
+      ctx.fillStyle = PAPER.avatarHeadBottom
       for (const s of [-1, 1]) {
         ctx.beginPath()
         ctx.arc(s * ex + 2, ey - 9, 7, 0, Math.PI * 2)
@@ -613,7 +612,7 @@ function drawAvatar(ctx: Ctx, mood: Mood): void {
       }
     }
   }
-  ctx.strokeStyle = PAPER.lavender
+  ctx.strokeStyle = PAPER.accent
   ctx.lineWidth = 7
   ctx.beginPath()
   if (mood === 'error') ctx.arc(0, 62, 14, Math.PI * 1.15, Math.PI * 1.85)
@@ -621,7 +620,7 @@ function drawAvatar(ctx: Ctx, mood: Mood): void {
   else ctx.arc(0, 36, 16, Math.PI * 0.15, Math.PI * 0.85)
   ctx.stroke()
   if (mood === 'error') {
-    ctx.fillStyle = '#8fb4ff'
+    ctx.fillStyle = PAPER.avatarTear
     ctx.beginPath()
     ctx.ellipse(62, -52, 7, 11, 0.3, 0, Math.PI * 2)
     ctx.fill()
@@ -646,9 +645,9 @@ export function paintAvatarSheet(): HTMLCanvasElement {
 export function paintShadow(): HTMLCanvasElement {
   const [canvas, ctx] = make(128, 128)
   const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62)
-  g.addColorStop(0, 'rgba(70,52,30,0.34)')
-  g.addColorStop(0.55, 'rgba(70,52,30,0.16)')
-  g.addColorStop(1, 'rgba(70,52,30,0)')
+  g.addColorStop(0, `rgba(${PAPER.shadow}, 0.34)`)
+  g.addColorStop(0.55, `rgba(${PAPER.shadow}, 0.16)`)
+  g.addColorStop(1, `rgba(${PAPER.shadow}, 0)`)
   ctx.fillStyle = g
   ctx.fillRect(0, 0, 128, 128)
   return canvas
@@ -681,7 +680,7 @@ export function paintGrain(): HTMLCanvasElement {
   ctx.fillRect(0, 0, 128, 128)
   const rand = rng(99)
   for (let i = 0; i < 900; i++) {
-    ctx.fillStyle = `rgba(120,96,60,${0.03 + rand() * 0.05})`
+    ctx.fillStyle = `rgba(${PAPER.fleck}, ${0.03 + rand() * 0.05})`
     ctx.fillRect(rand() * 128, rand() * 128, 1 + rand() * 2, 1)
   }
   return canvas
@@ -705,6 +704,16 @@ export function toTexture(canvas: HTMLCanvasElement, opts: { repeat?: boolean; m
   return texture
 }
 
+/** Paints a canvas texture again in place: a theme switch reuses the texture's GPU allocation instead of creating another. */
+export function repaintTexture(texture: Texture, fresh: HTMLCanvasElement): void {
+  const target = texture.image as HTMLCanvasElement
+  const ctx = target.getContext('2d')
+  if (!ctx) return
+  ctx.clearRect(0, 0, target.width, target.height)
+  ctx.drawImage(fresh, 0, 0, target.width, target.height)
+  texture.needsUpdate = true
+}
+
 // --- texture cache ---------------------------------------------------------------------------------------------------
 
 /**
@@ -715,11 +724,18 @@ export class CardTextures {
   private cache = new Map<number, Texture>()
   private queue: number[] = []
   private queued = new Set<number>()
+  /** Cached pictures painted for the previous theme. A wanted one is painted again in place; the rest are dropped. */
+  private stale = new Set<number>()
 
   constructor(private readonly limit = 130) {}
 
   get size(): number {
     return this.cache.size
+  }
+
+  /** The theme changed: every picture held so far shows the old colours. The next `pump` repaints the ones on stage in place. */
+  restyle(): void {
+    for (const index of this.cache.keys()) this.stale.add(index)
   }
 
   /** The finished texture for a step, or undefined (and the step is queued) when it has not been painted yet. */
@@ -744,6 +760,18 @@ export class CardTextures {
   pump(steps: readonly TraceStep[], budgetMs: number, focus: number, wanted: (index: number) => boolean, ready: (index: number, texture: Texture) => void): boolean {
     const started = performance.now()
     let painted = 0
+    for (const index of this.stale) {
+      if (wanted(index)) {
+        if (!this.queued.has(index)) {
+          this.queued.add(index)
+          this.queue.push(index)
+        }
+      } else {
+        this.cache.get(index)?.dispose()
+        this.cache.delete(index)
+        this.stale.delete(index)
+      }
+    }
     while (this.queue.length > 0 && (painted === 0 || performance.now() - started < budgetMs)) {
       let best = 0
       let bestDist = Infinity
@@ -759,9 +787,17 @@ export class CardTextures {
       this.queue.pop()
       this.queued.delete(index)
       const step = steps[index]
-      if (!step || !wanted(index) || this.cache.has(index)) continue
+      if (!step || !wanted(index)) continue
+      const cached = this.cache.get(index)
+      if (cached) {
+        if (!this.stale.delete(index)) continue
+        repaintTexture(cached, paintCard(step))
+        painted++
+        continue
+      }
       const texture = toTexture(paintCard(step))
       this.cache.set(index, texture)
+      this.stale.delete(index)
       painted++
       ready(index, texture)
     }
@@ -784,5 +820,6 @@ export class CardTextures {
     this.cache.clear()
     this.queue = []
     this.queued.clear()
+    this.stale.clear()
   }
 }
