@@ -15,6 +15,34 @@ export interface ImportRequest {
   cwd?: string
 }
 
+/** Counts that describe an imported session without any of its text, for hosts that report what they opened. */
+export interface SessionDigest {
+  label: string
+  steps: number
+  files: number
+  turns: number
+  records: number
+  malformedLines: number
+  unknownTypes: number
+  startedAt?: number
+  endedAt?: number
+}
+
+export function digestSession(session: ParsedSession): SessionDigest {
+  const { report, meta } = session
+  return {
+    label: session.source.label,
+    steps: session.steps.length,
+    files: session.files.length,
+    turns: session.turns,
+    records: report.records,
+    malformedLines: report.malformedLines,
+    unknownTypes: Object.keys(report.unknownTypes).length,
+    startedAt: meta.startedAt,
+    endedAt: meta.endedAt
+  }
+}
+
 export interface ImportedFile {
   session: ParsedSession
   /** Bytes actually read. A log that is still being written may be larger by the time evidence is requested. */

@@ -1,0 +1,135 @@
+/* The Copilot canvas host: the desktop layout, fitted into a side panel. Only applies under html[data-host='canvas']. */
+
+:root[data-host='canvas'] {
+  --status-bar-color: #0f1426;
+}
+
+html[data-host='canvas'] .workspace {
+  position: relative;
+}
+
+.canvas-drawer-toggle {
+  display: none;
+}
+
+.canvas-banner {
+  position: fixed;
+  z-index: 100;
+  top: 12px;
+  left: 50%;
+  max-width: min(520px, calc(100vw - 24px));
+  padding: 10px 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--ink-3);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.4);
+  color: var(--text);
+  font-size: 13px;
+  transform: translateX(-50%);
+}
+
+.repo-list {
+  display: grid;
+  max-height: min(380px, 55vh);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--ink-1);
+  list-style: none;
+}
+
+.repo-row {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.repo-list li:last-child .repo-row {
+  border-bottom: 0;
+}
+
+.repo-row:hover:not(:disabled),
+.repo-row:focus-visible {
+  background: var(--ink-3);
+}
+
+.repo-row[aria-busy='true'] {
+  opacity: 0.7;
+}
+
+/* Narrow panels: the left-hand lists become a drawer over the stage. */
+@media (max-width: 1023px) {
+  html[data-host='canvas'] .workspace {
+    grid-template-columns: minmax(0, 1fr) clamp(250px, 36vw, 340px);
+    grid-template-areas:
+      'stage right'
+      'timeline timeline';
+  }
+
+  html[data-host='canvas'] :is(.left-panel, .changes-left, .map-left) {
+    position: absolute;
+    z-index: 40;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(300px, 82vw);
+    box-shadow: 12px 0 32px rgb(0 0 0 / 0.45);
+    transform: translateX(-102%);
+    visibility: hidden;
+    transition:
+      transform 160ms ease,
+      visibility 160ms;
+  }
+
+  html[data-host='canvas'][data-drawer='open'] :is(.left-panel, .changes-left, .map-left) {
+    transform: none;
+    visibility: visible;
+  }
+
+  html[data-host='canvas'] .canvas-drawer-toggle {
+    position: fixed;
+    z-index: 45;
+    left: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  html[data-host='canvas'][data-drawer='open'] .canvas-drawer-toggle {
+    left: calc(min(300px, 82vw) + 8px);
+  }
+}
+
+/* Very narrow panels: one column, with the inspector under the stage. */
+@media (max-width: 699px) {
+  html[data-host='canvas'] .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(220px, 1fr) auto minmax(0, 40%);
+    grid-template-areas:
+      'stage'
+      'timeline'
+      'right';
+  }
+
+  html[data-host='canvas'] :is(.inspector, .review) {
+    border-top: 1px solid var(--line-soft);
+    border-left: 0;
+  }
+}
+
+html[data-host='canvas'][data-motion='reduce'] :is(.left-panel, .changes-left, .map-left) {
+  transition: none;
+}

@@ -22,5 +22,5 @@
       "@demo/*": ["src/demo/*"]
     }
   },
-  "include": ["src/renderer/src/**/*.ts", "src/renderer/src/**/*.tsx", "src/renderer/*.d.ts", "src/core/**/*.ts", "src/demo/**/*.ts"]
+  "include": ["src/renderer/src/**/*.ts", "src/renderer/src/**/*.tsx", "src/renderer/*.d.ts", "src/core/**/*.ts", "src/demo/**/*.ts", "src/canvas/protocol.ts", "src/canvas/web/**/*.ts", "src/canvas/web/**/*.tsx"]
 }
