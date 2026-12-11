@@ -1,6 +1,6 @@
 // Global keyboard shortcuts. A control that already uses a key (a slider's arrows, a list's arrows, Space on a button)
 // handles it first and marks the event as handled, so this only sees keys nothing else wanted.
-import { jumpNotable, setCameraMode, toggleFollow } from './actions'
+import { cycleTimelineGroup, jumpNotable, setCameraMode, toggleFollow, toggleTimelineFocus } from './actions'
 import { typingTarget } from './components/hooks'
 import { cycleSpeed, playhead, seekPos, stepBy, togglePlay } from './playhead'
 import { getState, setState } from './store'
@@ -48,6 +48,14 @@ export function installShortcuts(): () => void {
       case 'f':
       case 'F':
         run(toggleFollow)
+        return
+      case 'g':
+      case 'G':
+        run(cycleTimelineGroup)
+        return
+      case 'c':
+      case 'C':
+        run(toggleTimelineFocus)
         return
       case '1':
         run(() => setCameraMode('overview'))
